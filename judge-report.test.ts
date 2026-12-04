@@ -277,6 +277,25 @@ test("native response reporting reconciles the full capture without claiming pro
   const family = await Bun.file((await buildReport(run)).jsonPath).json();
   expect(family.arms.current.usage.agents[0].request_count).toBe(66);
   expect(family.arms.current.usage.totals.total_tokens).toBe(924);
+
+  // Current native binaries publish counters, not a second copy of the capture.
+  const compact = {
+    schema: snapshot.schema, mode: snapshot.mode, requests: { completed: 1, failed: 0 },
+    usage: { ...counts, uncached_input_tokens: 8, complete_attempts: 1, incomplete_attempts: 0,
+      missing_attempts: 0, cached_observed: true, reasoning_observed: true,
+      output_throughput: { output_tokens: 4, duration_ns: 1_000_000, measured_requests: 1 } },
+  };
+  const combined = { schema: "mekugi.capture.family.v1", runtimes: [
+    { capture: "capture.jsonl", metrics: snapshot }, { capture: child, metrics: compact },
+  ] };
+  await file(join(run, metrics), JSON.stringify(combined));
+  const native = await Bun.file((await buildReport(run)).jsonPath).json();
+  expect(native.mekugi_diagnostics.status).toBe("valid");
+  expect(native.arms.current.usage.totals.total_tokens).toBe(924);
+  compact.requests.completed++;
+  await file(join(run, metrics), JSON.stringify(combined));
+  const mismatch = await Bun.file((await buildReport(run)).jsonPath).json();
+  expect(mismatch.mekugi_diagnostics.reason).toContain("request totals do not reconcile");
 });
 
 test("validated journal evidence survives rollout accounting fallback for a capture thread mismatch", async () => {

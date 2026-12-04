@@ -209,7 +209,12 @@ function validatePairedMekugiComparison(comparison: RunState["comparison"], limi
 
 export async function verifyPreparedInputs(runDir: string, state: RunState, purpose: "execution" | "judging" = "execution"): Promise<void> {
   validateArmSettings(state, "retained");
-  if (state.runtime_tools.mekugi_in_image && (!state.runtime_tools.mekugi_exec_source || !state.runtime_tools.mekugi_exec_sha256)) {
+  const runtime = state.runtime_tools.mekugi_runtime;
+  const execSource = state.runtime_tools.mekugi_exec_source;
+  const execHash = state.runtime_tools.mekugi_exec_sha256;
+  const companion = runtime?.find(file => file.name === "mekugi-exec");
+  if (runtime ? execSource !== companion?.source || execHash !== companion?.sha256
+    : state.runtime_tools.mekugi_in_image && (!execSource || !execHash)) {
     throw new Error("snapshotted Mekugi companion identity is missing; prepare a fresh run");
   }
   if (state.runtime_tools.shared_binaries) {
@@ -770,7 +775,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const mekugiStat = mekugiBinary ? await stat(mekugiBinary) : undefined;
   if (mekugiStat && (!mekugiStat.isFile() || (mekugiStat.mode & 0o111) === 0)) throw new Error(`Mekugi launcher is not executable: ${mekugiBinary}`);
   const mekugiSha256 = mekugiBinary ? await sha256(mekugiBinary) : undefined;
-  const mekugiExec = mekugiBinary ? await realpath(join(dirname(mekugiBinary), "mekugi-exec")) : undefined;
+  const mekugiExec = build ? await realpath(join(options.mekugiBuild!, "bin/mekugi-exec")) : undefined;
   if (mekugiExec) {
     const info = await stat(mekugiExec);
     if (!info.isFile() || (info.mode & 0o111) === 0) throw new Error("Mekugi companion is not executable");
@@ -861,9 +866,9 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   // A captured Go build still uses the already-installed native runtime. Do not
   // compile Rust or confuse its companion with the standalone Codex tool host.
   const mekugiRuntime = mekugiBinary ? await snapshotMekugiRuntime(runDir, mekugiBinary,
-    build ? dirname(await realpath(join(runtimeHome, "go/bin/mekugi"))) : dirname(mekugiBinary)) : undefined;
+    build ? dirname(await realpath(join(runtimeHome, "go/bin/mekugi"))) : dirname(mekugiBinary), mekugiExec) : undefined;
   if (mekugiRuntime && (mekugiRuntime.find(file => file.name === "mekugi")!.sha256 !== mekugiSha256
-      || mekugiRuntime.find(file => file.name === "mekugi-exec")!.sha256 !== mekugiExecSha256)) {
+      || mekugiRuntime.find(file => file.name === "mekugi-exec")?.sha256 !== mekugiExecSha256)) {
     throw new Error("Mekugi changed during preparation");
   }
 

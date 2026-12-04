@@ -161,8 +161,7 @@ test("dependency images package the complete host runtime without replacing the 
     const state = fixture();
     state.arms = { stock: { repository: "baseline" } } as RunState["arms"];
     Object.assign(state.runtime_tools, { mekugi_runtime: runtime, mekugi_in_image: true,
-      mekugi_source: runtime[0]!.source, mekugi_sha256: runtime[0]!.sha256,
-      mekugi_exec_source: runtime[1]!.source, mekugi_exec_sha256: runtime[1]!.sha256 });
+      mekugi_source: runtime[0]!.source, mekugi_sha256: runtime[0]!.sha256 });
     const key = dependencyKey(state, state.image_id!);
     for (const file of runtime) {
       const original = file.sha256;
@@ -198,8 +197,9 @@ esac
       expect(recipe).toContain(`${file.sha256}  ${MEKUGI_RUNTIME_DIRECTORY}/${file.name}`);
     }
     expect(recipe).toContain(`ln -s ${MEKUGI_RUNTIME_DIRECTORY}/mekugi /usr/local/bin/mekugi`);
+    expect(recipe).not.toContain("mekugi-exec");
     expect(recipe).not.toContain(" /usr/local/bin/codex-code-mode-host");
-    await writeFile(join(root, runtime[2]!.source), "tampered app server");
+    await writeFile(join(root, runtime.find(file => file.name === "mekugi-app-server")!.source), "tampered app server");
     await expect(ensureDependencyImage(docker, root, state, new AbortController().signal)).rejects.toThrow("snapshotted Mekugi runtime changed: mekugi-app-server");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

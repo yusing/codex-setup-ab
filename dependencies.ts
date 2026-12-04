@@ -66,7 +66,9 @@ export async function ensureDependencyImage(docker: string, runDir: string, stat
         `COPY --chmod=${file.name === "mekugi-models.json" ? "644" : "755"} ${file.name} ${MEKUGI_RUNTIME_DIRECTORY}/${file.name}`,
         `RUN echo '${file.sha256}  ${MEKUGI_RUNTIME_DIRECTORY}/${file.name}' | sha256sum --check --strict`,
       ]),
-      `RUN ln -s ${MEKUGI_RUNTIME_DIRECTORY}/mekugi /usr/local/bin/mekugi && ln -s ${MEKUGI_RUNTIME_DIRECTORY}/mekugi-exec /usr/local/bin/mekugi-exec`,
+      `RUN ln -s ${MEKUGI_RUNTIME_DIRECTORY}/mekugi /usr/local/bin/mekugi`
+        + (runtime.some(file => file.name === "mekugi-exec")
+          ? ` && ln -s ${MEKUGI_RUNTIME_DIRECTORY}/mekugi-exec /usr/local/bin/mekugi-exec` : ""),
     ] : state.runtime_tools.mekugi_in_image ? [
       "COPY --chmod=755 mekugi /usr/local/bin/mekugi",
       `RUN echo '${state.runtime_tools.mekugi_sha256}  /usr/local/bin/mekugi' | sha256sum --check --strict`,

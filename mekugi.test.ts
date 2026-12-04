@@ -85,7 +85,7 @@ for name, path in [('root', root / 'capture.jsonl'), ('child', root / 'capture.j
     for record in records: record['thread_id'] = name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(''.join(json.dumps(record) + '\\n' for record in records))
-    debug = root / ('state/mekugi/debug/mekugi-debug-' + name)
+    debug = root / ('state/mekugi/debug/' + ('20261203T120000Z-0123456789' if name == 'root' else 'mekugi-debug-child'))
     debug.mkdir(parents=True)
     (debug / 'capture.jsonl').symlink_to(path)
     (debug / 'metrics.json').write_text(json.dumps(metrics))

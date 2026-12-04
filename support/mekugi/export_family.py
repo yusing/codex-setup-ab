@@ -21,8 +21,12 @@ def export_family(temporary: Path, state: Path, capture: Path) -> None:
     expected = set(captures)
     selected = {}
     candidates = set(temporary.glob("mekugi-debug-*/metrics.json"))
-    candidates.update((state / "mekugi/debug").glob("mekugi-debug-*/metrics.json"))
+    # Native debug sessions are timestamped. The capture link, not the
+    # directory name, identifies which session belongs to this run.
+    candidates.update((state / "mekugi/debug").glob("*/metrics.json"))
     for metrics in sorted(candidates):
+        if metrics.parent.is_symlink():
+            continue
         link = metrics.parent / "capture.jsonl"
         if not link.is_symlink():
             continue

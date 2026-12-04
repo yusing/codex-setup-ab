@@ -52,6 +52,17 @@ describe("classifyCandidateFailure", () => {
     expect(result.retryable).toBe(false);
   });
 
+  test("classifies an exhausted Mekugi retry but not a retry notice", () => {
+    const error = { message: "exceeded retry limit, last status: 429 Too Many Requests" };
+    const notification = (willRetry: boolean) => JSON.stringify({ method: "error", params: { error, willRetry } });
+    expect(classifyCandidateFailure({ exitCode: 1, stdout: notification(false) })).toMatchObject({
+      reason: "provider_transient_error", retryable: true,
+    });
+    expect(classifyCandidateFailure({ exitCode: 1, stdout: notification(true) })).toMatchObject({
+      reason: "unknown_nonzero_exit", retryable: false,
+    });
+  });
+
   test.each([
     ["HTTP 401", { exitCode: 1, stderr: "HTTP 401 Unauthorized: invalid credentials", stdout: "" }],
     ["HTTP 403", { exitCode: 1, stderr: "Status code 403 Forbidden", stdout: "" }],

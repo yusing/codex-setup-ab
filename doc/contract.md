@@ -101,7 +101,7 @@ untracked guidance to Git before preparation to include it.
   `duplicate-output`; neither arm in `codex-mekugi-grok`.
 - **Executables and snapshots**: Mise and Grok binaries are hash-pinned read-only mounts
   where needed; host Bun is recorded as provenance while containers resolve Bun from the
-  image's PATH. The six [installed Mekugi runtime](cli.md#installed-mekugi-runtime)
+  image's PATH. The five [installed Mekugi runtime](cli.md#installed-mekugi-runtime)
   artifacts beside `--mekugi-bin` (default `~/go/bin/mekugi`) are copied, individually
   hashed, and embedded in a private image directory separate from stock Codex's
   code-mode host, without compiling Mekugi or Rust. Containers preserve `/home/ubuntu`

@@ -1,7 +1,9 @@
 import { armRuntime, parseArmSettings } from "./arm-settings";
 import { validateMekugiFlags } from "./mekugi";
+import { MEKUGI_RUNTIME_FILES } from "./mekugi-runtime";
 import { pairedUncertaintyByCohort, type BootstrapOptions, type PairedObservation } from "./uncertainty";
 import { DEFAULT_PIDS_LIMIT, type ArmConfiguration, type ArmSettings, type RunState } from "./types";
+import { sha256Json } from "./util";
 
 export const GUIDANCE_LAUNCHER_CELLS = {
   A: { arm: "stock", guidance: "minimal", launcher: "codex" },
@@ -25,7 +27,10 @@ export interface GuidanceLauncherExperiment {
   schema: "codex-ab.guidance-launcher-experiment.v1";
   plan: GuidanceLauncherPlan;
   task: { id: string | null; task_sha256: string; base_commit: string; pack_sha256: string | null };
-  runtime: { codex_sha256: string; codex_code_mode_host_sha256: string; mekugi_sha256: string; mekugi_exec_sha256: string; tool_store_manifest_sha256: string; image_id: string | null };
+  runtime: {
+    codex_sha256: string; codex_code_mode_host_sha256: string; mekugi_sha256: string;
+    tool_store_manifest_sha256: string; image_id: string | null;
+  } & ({ mekugi_exec_sha256: string } | { mekugi_runtime_sha256: string });
   controls: { model: string; reasoning_effort: string; service_tier: string; cpus: string; memory: string; timeout_seconds: number; auto_compact_limit: number | null; parallel_work: boolean };
   claim: "prepared design; no outcome or benchmark comparability established";
 }
@@ -77,13 +82,23 @@ function describeGuidanceLauncherExperiment(state: RunState, plan: GuidanceLaunc
   });
   if (controls.some(item => JSON.stringify(item) !== JSON.stringify(controls[0]))) throw new Error("four-cell model, reasoning, resource or budget controls differ");
   const tools = state.runtime_tools;
+  const sha = /^[0-9a-f]{64}$/;
+  const legacyExec = tools.mekugi_exec_sha256;
+  const native = MEKUGI_RUNTIME_FILES.map(name => tools.mekugi_runtime?.find(file => file.name === name)?.sha256);
+  const companionsPinned = legacyExec === undefined
+    ? tools.mekugi_runtime?.length === native.length && native[0] === tools.mekugi_sha256
+      && native.every(value => typeof value === "string" && sha.test(value))
+    : typeof legacyExec === "string" && sha.test(legacyExec);
   if (![state.task.sha256, tools.codex_sha256, tools.codex_code_mode_host_sha256, tools.mekugi_sha256,
-    tools.mekugi_exec_sha256, tools.current_setup_files_sha256].every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value))
-    || !/^[0-9a-f]{40}$/.test(state.source.base_commit) || !/^sha256:[0-9a-f]{64}$/.test(state.image_id ?? "")) throw new Error("four-cell task and runtime identities must be pinned");
+    tools.current_setup_files_sha256].every(value => typeof value === "string" && sha.test(value))
+    || !companionsPinned || !/^[0-9a-f]{40}$/.test(state.source.base_commit)
+    || !/^sha256:[0-9a-f]{64}$/.test(state.image_id ?? "")) throw new Error("four-cell task and runtime identities must be pinned");
+  const mekugiCompanions = legacyExec === undefined
+    ? { mekugi_runtime_sha256: sha256Json(native) } : { mekugi_exec_sha256: legacyExec };
   return { schema: "codex-ab.guidance-launcher-experiment.v1", plan: structuredClone(plan),
     task: { id: state.task_pack?.id ?? null, task_sha256: state.task.sha256, base_commit: state.source.base_commit, pack_sha256: state.task_pack?.sha256 ?? null },
     runtime: { codex_sha256: tools.codex_sha256, codex_code_mode_host_sha256: tools.codex_code_mode_host_sha256,
-      mekugi_sha256: tools.mekugi_sha256!, mekugi_exec_sha256: tools.mekugi_exec_sha256!,
+      mekugi_sha256: tools.mekugi_sha256!, ...mekugiCompanions,
       tool_store_manifest_sha256: tools.current_setup_files_sha256, image_id: state.image_id ?? null },
     controls: controls[0]!, claim: "prepared design; no outcome or benchmark comparability established" };
 }

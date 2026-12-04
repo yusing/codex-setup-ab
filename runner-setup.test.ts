@@ -359,7 +359,7 @@ test("duplicate-output preflight rejects replay drift and binary tampering", asy
     state => { state.mekugi_exports_by_arm!.current!.capture = "artifacts/stock/mekugi/capture.jsonl"; },
     state => { state.mekugi_exports_by_arm!.current!.metrics = "artifacts/stock/mekugi/metrics.json"; },
     state => { delete state.runtime_tools.mekugi_sha256; },
-    state => { delete state.runtime_tools.mekugi_exec_source; delete state.runtime_tools.mekugi_exec_sha256; },
+    state => { state.runtime_tools.mekugi_runtime = undefined; },
   ];
   for (const tamper of tamperers) {
     const changed = structuredClone(original);
@@ -596,6 +596,11 @@ exec '${join(brewPrefix, "bin/docker")}' "$@"
     cpus: "2", memory: "4g", timeoutSeconds: 30, comparison: "same-setup", mekugiBuild: build });
   const state = await readState(run);
   expect(state.mekugi_build?.files).toHaveLength(8);
+  const helper = join(run, state.runtime_tools.mekugi_exec_source!);
+  const helperBytes = await readFile(helper);
+  await file(helper, "tampered helper\n");
+  await expect(verifyPreparedInputs(run, state)).rejects.toThrow("Mekugi companion changed");
+  await writeFile(helper, helperBytes);
   expect(await readFile(join(run, "artifacts/mekugi-build/source/dirty-guidance.md"), "utf8")).toContain("uncommitted");
   const grok = join(root, "build-grok");
   await file(grok, "#!/bin/sh\necho grok 1.0.30\n", 0o755);

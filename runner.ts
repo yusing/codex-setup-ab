@@ -261,7 +261,9 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
       await cp(resolve(runDir, state.arms[arm].home_template), home, { recursive: true, verbatimSymlinks: true });
       await chmod(home, 0o700);
       // Stage writable mount parents before Docker inserts read-only runtime files.
-      for (const path of [".local/bin", ".grok/bin", ".cargo/bin"]) await mkdir(join(home, path), { recursive: true });
+      for (const path of [".local/bin", ".local/share/mise/installs", ".grok/bin", ".cargo/bin"]) {
+        await mkdir(join(home, path), { recursive: true });
+      }
       return await runOwnedContainer({ timeoutMs: 30_000, ...options, docker, signal, createArgs: ["--network", "none",
         "-v", `${home}:/home/ubuntu`, ...await currentSetupMounts(runDir, state, arm, home), ...options.createArgs] });
     } finally {

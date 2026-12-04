@@ -430,17 +430,24 @@ def native_response_family(family: dict[str, Any], capture: Path) -> list[list[d
 
 def validate_native_responses(capture: Path, metrics: dict, seen: set[str]) -> list[dict]:
     records = load_jsonl(capture)
-    health = metrics.get("capture")
-    if (not isinstance(health, dict) or health.get("records") != len(records)
-            or health.get("write_errors") != 0
-            or health.get("dropped_exchange_details", 0) != max(0, len(records) - NATIVE_EXCHANGE_LIMIT)):
-        raise ValueError("native capture inventory does not reconcile metrics")
-    tail = metrics.get("exchanges")
-    if not isinstance(tail, list) or len(tail) != min(len(records), NATIVE_EXCHANGE_LIMIT):
-        raise ValueError("native exchange history does not reconcile capture")
-    requests = dict.fromkeys(("retries", "logical", "provider_attempts", "completed", "failed"), 0)
-    totals = dict.fromkeys((*USAGE_KEYS, "uncached_input_tokens", "provider_attempts", "complete_attempts",
+    compact = set(metrics) == {"schema", "mode", "requests", "usage"}
+    tail = []
+    if not compact:
+        health = metrics.get("capture")
+        if (not isinstance(health, dict) or health.get("records") != len(records)
+                or health.get("write_errors") != 0
+                or health.get("dropped_exchange_details", 0) != max(0, len(records) - NATIVE_EXCHANGE_LIMIT)):
+            raise ValueError("native capture inventory does not reconcile metrics")
+        tail = metrics.get("exchanges")
+        if not isinstance(tail, list) or len(tail) != min(len(records), NATIVE_EXCHANGE_LIMIT):
+            raise ValueError("native exchange history does not reconcile capture")
+    requests = dict.fromkeys(("completed", "failed"), 0)
+    totals = dict.fromkeys((*USAGE_KEYS, "uncached_input_tokens", "complete_attempts",
                            "incomplete_attempts", "missing_attempts"), 0)
+    if not compact:
+        requests.update(retries=0, logical=0, provider_attempts=0)
+        totals["provider_attempts"] = 0
+    throughput = dict.fromkeys(THROUGHPUT_KEYS, 0)
     responses = []
     tail_start = len(records) - len(tail)
     for index, record in enumerate(records):
@@ -474,6 +481,10 @@ def validate_native_responses(capture: Path, metrics: dict, seen: set[str]) -> l
             if counts is not None:
                 totals["input_tokens"] += counts["input_tokens"]
                 totals["output_tokens"] += counts["output_tokens"]
+                if duration > 0:
+                    throughput["output_tokens"] += counts["output_tokens"]
+                    throughput["duration_ns"] += duration * 1_000_000
+                    throughput["measured_requests"] += 1
                 if complete_usage:
                     for key in ("cached_input_tokens", "reasoning_tokens"):
                         totals[key] += counts[key]
@@ -495,12 +506,19 @@ def validate_native_responses(capture: Path, metrics: dict, seen: set[str]) -> l
                   or published.get("complete_attempts") != int(complete_usage)
                   or published.get("incomplete_attempts") != int(not complete_usage)):
                 raise ValueError("native exchange usage differs from capture")
-    if metrics.get("requests") != requests:
+    published_requests = metrics.get("requests")
+    if published_requests != requests or any(type(value) is not int for value in published_requests.values()):
         raise ValueError("native request totals do not reconcile capture")
     published = metrics.get("usage")
     if not isinstance(published, dict) or any(type(published.get(key)) is not int or published[key] != value
                                               for key, value in totals.items()):
         raise ValueError("native usage totals do not reconcile capture")
+    if compact and (
+        published.get("output_throughput", dict.fromkeys(THROUGHPUT_KEYS, 0)) != throughput
+        or any(published.get(key, False) is not bool(totals["complete_attempts"])
+               for key in ("cached_observed", "reasoning_observed"))
+    ):
+        raise ValueError("native usage coverage or timing does not reconcile capture")
     return responses
 
 

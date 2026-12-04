@@ -208,11 +208,12 @@ export class RunawayGuardMonitor {
     if (this.triggeredResult) return this.triggeredResult;
     const payload = isObject(event.payload) ? event.payload : undefined;
 
-    const isTurnStart = event.type === "turn.started";
+    const isTurnStart = event.type === "turn.started" || event.method === "turn/started";
     const isTurnComplete = event.type === "turn.completed"
       || event.type === "turn.failed"
       || event.type === "turn_completed"
       || event.type === "response.completed"
+      || event.method === "turn/completed"
       || (event.type === "event_msg" && (payload?.type === "turn_complete" || payload?.type === "task_complete"));
 
     if (isTurnStart && this.config.max_turns && this.config.max_turns > 0 && this.turns >= this.config.max_turns) {
@@ -242,6 +243,13 @@ export class RunawayGuardMonitor {
       if (!responseId || !this.seenResponseIds.has(responseId)) {
         if (responseId) this.seenResponseIds.add(responseId);
         const tokens = extractUsageTokens(event.response.usage);
+        if (tokens !== undefined) this.incrementalTokens += tokens;
+      }
+    } else if (event.method === "rawResponse/completed" && isObject(event.params)) {
+      const { responseId, usage } = event.params;
+      if (typeof responseId === "string" && !this.seenResponseIds.has(responseId) && isObject(usage)) {
+        this.seenResponseIds.add(responseId);
+        const tokens = nonNegativeInt(usage.totalTokens);
         if (tokens !== undefined) this.incrementalTokens += tokens;
       }
     } else if (isObject(event.usage)) {

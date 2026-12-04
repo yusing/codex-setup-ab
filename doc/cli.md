@@ -25,7 +25,7 @@ You need Bun 1.4+, Git, Docker with BuildKit, access to the source commit, and P
 host.
 
 The Ubuntu 26.04 image installs standalone Codex and its matching Code Mode companion
-from the pinned GitHub release installer (`CODEX_RELEASE=0.172.0` and verified
+from the pinned GitHub release installer (`CODEX_RELEASE=0.173.0` and verified
 `CODEX_INSTALL_SCRIPT_SHA256` build args in `Dockerfile`) at image build time. The base
 includes Node, Bun, Python, and Ubuntu Git (with
 `--no-lazy-fetch`, local clones, and HTTPS). The full target adds Go, compilers,
@@ -210,20 +210,21 @@ Install from the [Mekugi monorepo](https://github.com/mekugi-harness/mekugi#rele
 For its default release install location, pass `--mekugi-bin ~/.local/bin/mekugi`
 or set `CODEX_AB_MEKUGI_BIN` for launch and the workbench. Preparation snapshots
 the installed host Mekugi runtime without compiling Go or Rust.
-Keep all six artifacts beside `--mekugi-bin`: `mekugi`, `mekugi-exec`,
-`mekugi-app-server`, `codex-code-mode-host`, Linux `bwrap`, and `mekugi-models.json`.
-All six are frozen, hashed, and kept separate from stock Codex's code-mode host; missing
-artifacts fail preparation.
+Keep all five artifacts beside `--mekugi-bin`: `mekugi`, `mekugi-app-server`,
+`codex-code-mode-host`, Linux `bwrap`, and `mekugi-models.json`. They are
+frozen, hashed, and kept separate from stock Codex's code-mode host. Missing
+artifacts fail preparation. Current installations do not use `mekugi-exec`.
 The dependency image installs the Linux runtime libraries for dynamically linked
 Bubblewrap and app-server builds. If an older run failed preflight because
 `libcap.so.2` was missing, start a fresh launch to build the fixed dependency
 image. Retained runs still point to their original images.
 
-Previously captured bundles remain readable through `--mekugi-build` without running a
-build: their Go executable/source provenance is retained, while native artifacts are
-frozen from the installed Mekugi beside `go/bin/mekugi` under Runtime home. A historical
-Go build bundle does not establish native source provenance; installed binaries without
-source provenance remain supported and are labeled accordingly in reports.
+Previously captured bundles remain readable through `--mekugi-build` without
+running a build. Their Go executables (including `mekugi-exec`) and source
+provenance are retained. Native artifacts are frozen from the installed
+Mekugi beside `go/bin/mekugi` under Runtime home. A historical Go build
+bundle does not establish native source provenance. Reports label installed
+binaries without source provenance accordingly.
 
 ## Portable task packs
 

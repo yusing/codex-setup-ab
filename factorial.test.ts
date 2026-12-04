@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { buildGuidanceLauncherPlan, guidanceLauncherEffects, recordGuidanceLauncherExperiment, verifyGuidanceLauncherExperiment, type FactorialObservation } from "./factorial";
+import { MEKUGI_RUNTIME_FILES } from "./mekugi-runtime";
 import { prepareGuidanceLauncher } from "./scripts/prepare-guidance-launcher";
 import type { RunState } from "./types";
 
@@ -52,6 +53,20 @@ test("four-cell preparation validates plan before filesystem, Docker or inferenc
   await expect(prepareGuidanceLauncher(input)).rejects.toThrow("pinned full setup commit");
   expect(() => buildGuidanceLauncherPlan({ ...input, setup_commit: "a".repeat(40), repetitions: 1 })).toThrow("fresh repeated runs");
   expect(() => buildGuidanceLauncherPlan({ ...input, setup_commit: "a".repeat(40), shared_settings: { ...input.shared_settings, skills: { custom: false } } })).toThrow("guidance skills remain");
+});
+
+test("four-cell identity binds every artifact in a native installation without mekugi-exec", () => {
+  const state = prepared();
+  delete state.runtime_tools.mekugi_exec_sha256;
+  state.runtime_tools.mekugi_runtime = MEKUGI_RUNTIME_FILES.map((name, index) => ({
+    name, source: `snapshots/runtime/${name}`, sha256: String(index).repeat(64),
+  }));
+  state.experiment = recordGuidanceLauncherExperiment(state, plan());
+  const runtime = state.experiment.runtime;
+  expect("mekugi_runtime_sha256" in runtime ? runtime.mekugi_runtime_sha256 : "").toMatch(/^[0-9a-f]{64}$/);
+  expect(() => verifyGuidanceLauncherExperiment(state)).not.toThrow();
+  state.runtime_tools.mekugi_runtime[1]!.sha256 = "9".repeat(64);
+  expect(() => verifyGuidanceLauncherExperiment(state)).toThrow("identity changed");
 });
 
 test("launcher contrasts and interaction use matched repeats within equal-weight tasks", () => {

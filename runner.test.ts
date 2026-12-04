@@ -392,7 +392,7 @@ test("Mekugi executable absence and tampering fail before any container or infer
   await expect(preflightRun(missingHashRun, "/must-not-be-launched")).rejects.toThrow("snapshotted Mekugi changed");
 });
 
-test("prepare pins the executable Mekugi pair", async () => {
+test("prepare pins a native Mekugi installation without the retired helper", async () => {
   const options = {
     source, baseCommit: base, forbiddenCommit: future, taskPath: task, criteriaPath: fixtureCriteria,
     outputParent: root, currentHome: home, image: "fixture-image", cpus: "2", memory: "4g", timeoutSeconds: 30,
@@ -408,7 +408,6 @@ test("prepare pins the executable Mekugi pair", async () => {
   const selectedContent = "#!/bin/sh\nexec \"$@\"\n";
   await file(selectedMekugi, selectedContent, 0o755);
   await expect(prepare({ ...options, mekugiBinary: selectedMekugi })).rejects.toThrow("ENOENT");
-  await file(join(root, "separate-bin/mekugi-exec"), "#!/bin/sh\nexit 0\n", 0o755);
   for (const name of ["mekugi-app-server", "codex-code-mode-host", "bwrap", "mekugi-models.json"]) {
     await cp(join(home, "go/bin", name), join(root, "separate-bin", name));
   }
@@ -417,7 +416,7 @@ test("prepare pins the executable Mekugi pair", async () => {
   expect(state.runtime_tools.mekugi_source).toBe("snapshots/runtime/mekugi");
   expect(state.runtime_tools.mekugi_in_image).toBe(true);
   expect(state.runtime_tools.mekugi_runtime?.map(file => file.name)).toEqual([
-    "mekugi", "mekugi-exec", "mekugi-app-server", "codex-code-mode-host", "bwrap", "mekugi-models.json",
+    "mekugi", "mekugi-app-server", "codex-code-mode-host", "bwrap", "mekugi-models.json",
   ]);
   for (const artifact of state.runtime_tools.mekugi_runtime!) {
     expect(await sha256(join(run, artifact.source))).toBe(await sha256(join(root, "separate-bin", artifact.name)));
@@ -432,10 +431,8 @@ test("prepare pins the executable Mekugi pair", async () => {
   const fake = await fakeOwnedDocker(0);
   await preflightRun(run, fake.path);
   expect(await readFile(resolve(run, state.runtime_tools.mekugi_source!), "utf8")).toBe(selectedContent);
-  expect(state.runtime_tools.mekugi_exec_sha256).toBe(await sha256(join(run, state.runtime_tools.mekugi_exec_source!)));
-  await file(resolve(run, state.runtime_tools.mekugi_exec_source!), "tampered helper\n");
-  await expect(verifyPreparedInputs(run, state)).rejects.toThrow("Mekugi companion changed");
-  await file(resolve(run, state.runtime_tools.mekugi_exec_source!), "#!/bin/sh\nexit 0\n", 0o755);
+  expect(state.runtime_tools.mekugi_exec_sha256).toBeUndefined();
+  expect(state.runtime_tools.mekugi_exec_source).toBeUndefined();
   await file(resolve(run, state.runtime_tools.mekugi_source!), "tampered snapshot\n");
   await expect(verifyPreparedInputs(run, state)).rejects.toThrow("snapshotted Mekugi changed");
 });
@@ -451,7 +448,7 @@ test("preparation pins every native artifact and rejects incomplete installation
   await cp(join(home, "go/bin/bwrap"), join(runtimeHome, "go/bin/bwrap"));
   const run = await prepare(options);
   const state = await readState(run);
-  const nativeFiles = state.runtime_tools.mekugi_runtime!.filter(file => !["mekugi", "mekugi-exec"].includes(file.name));
+  const nativeFiles = state.runtime_tools.mekugi_runtime!.filter(file => file.name !== "mekugi");
   for (const artifact of nativeFiles) {
     const path = join(run, artifact.source);
     const original = await readFile(path);

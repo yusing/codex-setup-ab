@@ -67,6 +67,21 @@ describe("pids_limit configuration and containerArgs", () => {
 });
 
 describe("RunawayGuardMonitor", () => {
+  test("enforces Mekugi native turn and response limits without counting a response twice", () => {
+    const turns = new RunawayGuardMonitor({ max_turns: 1 });
+    turns.consumeEvent({ method: "turn/started" });
+    turns.consumeEvent({ method: "turn/completed" });
+    expect(turns.consumeEvent({ method: "turn/started" })).toMatchObject({ reason: "max_turns", observed: 2 });
+
+    const tokens = new RunawayGuardMonitor({ max_total_tokens: 20 });
+    const response = { method: "rawResponse/completed", params: { responseId: "response-1", usage: { totalTokens: 15 } } };
+    expect(tokens.consumeEvent(response)).toBeUndefined();
+    expect(tokens.consumeEvent(response)).toBeUndefined();
+    expect(tokens.consumeEvent({
+      ...response, params: { responseId: "response-2", usage: { totalTokens: 7 } },
+    })).toMatchObject({ reason: "max_total_tokens", observed: 22 });
+  });
+
   test("triggers on max_turns exceeded and allows completing exactly max_turns", () => {
     const monitor = new RunawayGuardMonitor({ max_turns: 2 });
     expect(monitor.consumeLine(JSON.stringify({ type: "turn.started" }))).toBeUndefined();
@@ -309,8 +324,8 @@ describe("Dockerfile pinned Codex installation", () => {
   test("pins CODEX_RELEASE and verifies installer SHA-256 and installed version", async () => {
     const dockerfile = await readFile(join(import.meta.dir, "Dockerfile"), "utf8");
     expect(dockerfile).not.toContain("https://chatgpt.com/codex/install.sh");
-    expect(dockerfile).toContain("ARG CODEX_RELEASE=0.172.0");
-    expect(dockerfile).toContain("ARG CODEX_INSTALL_SCRIPT_SHA256=b698d8eb50c0fbe0214ea57b5bf2af439054108404c6d2b872989db02f4bd574");
+    expect(dockerfile).toContain("ARG CODEX_RELEASE=0.173.0");
+    expect(dockerfile).toContain("ARG CODEX_INSTALL_SCRIPT_SHA256=58a00f6540fe1abc76766e329ae799172836af75c1766e30e9dcc6c22f20ba99");
     expect(dockerfile).toContain("https://github.com/openai/codex/releases/download/rust-v${CODEX_RELEASE}/install.sh");
     expect(dockerfile).toContain('echo "${CODEX_INSTALL_SCRIPT_SHA256}  /tmp/codex-install.sh" | sha256sum --check --strict');
     expect(dockerfile).toContain('CODEX_RELEASE="${CODEX_RELEASE}" CODEX_HOME=/opt/codex CODEX_INSTALL_DIR=/usr/local/bin CODEX_NON_INTERACTIVE=1');

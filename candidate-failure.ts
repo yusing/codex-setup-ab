@@ -96,7 +96,14 @@ function parseDiagnostics(stderr = "", stdout = ""): ParsedDiagnostics {
     }
     const event = asRecord(parsed);
     if (!event) continue;
-    const type = typeof event.type === "string" ? event.type : undefined;
+    const params = asRecord(event.params);
+    const turn = asRecord(params?.turn);
+    const nativeTurn = event.method === "turn/completed";
+    if (event.method === "error" && params?.willRetry !== false) continue;
+    const type = event.method === "error" ? "error"
+      : nativeTurn && turn?.status === "failed" ? "turn.failed"
+      : nativeTurn && turn?.status === "completed" ? "turn.completed"
+      : typeof event.type === "string" ? event.type : undefined;
     if (type === "turn.completed" || type === "response.completed") {
       if (streamDisconnectLine) completedAfterDisconnect = true;
       continue;
@@ -119,7 +126,7 @@ function parseDiagnostics(stderr = "", stdout = ""): ParsedDiagnostics {
       continue;
     }
     if (type === "error" || type === "turn.failed" || type === "response.failed" || type === "run.failed" || type === "session.failed" || type === "item.failed") {
-      const parts = collectErrorStrings(event.error !== undefined ? event.error : event);
+      const parts = collectErrorStrings(event.error ?? params?.error ?? turn?.error ?? event);
       const message = parts.length ? parts.join(": ") : "";
       if (message) {
         if (/stream\s+disconnected/i.test(message)) {
