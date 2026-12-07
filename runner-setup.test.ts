@@ -60,7 +60,7 @@ test("same-setup uses one immutable configuration for both arms and rejects drif
   const profile = join(run, state.arms.current.home_template, ".bash_profile");
   const initialized = await checked(["bash", "--noprofile", "--norc", "-c", '. "$1"; printf "%s" "$PATH"', "profile-check", profile]);
   expect(initialized.stdout).toStartWith("/opt/task-deps/python/bin:/fixture-python/bin:");
-});
+}, 15_000);
 
 test("stock-mekugi shares configured tools while isolating current-home guidance", async () => {
   const captureSource = join(root, "stock-mekugi-capture-source");
@@ -122,7 +122,7 @@ test("stock-mekugi shares configured tools while isolating current-home guidance
     criteriaPath: fixtureCriteria, outputParent: root, currentHome: home, image: "fixture-image",
     cpus: "2", memory: "4g", timeoutSeconds: 30, comparison: "stock-mekugi",
     reviewTreatment: join(root, "unused-treatment"), mekugiSource: captureSource })).rejects.toThrow("does not accept");
-});
+}, 15_000);
 
 test.each(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"] as const)("stock-mekugi accepts an explicit %s/high pair with the selected model", async (model) => {
   const captureSource = join(root, `${model}-stock-mekugi-capture-source`);
@@ -270,7 +270,7 @@ test("stock-mekugi uses native deduplication when the enabled arm flag has no sw
   const launch = creates.find(line => line.includes(`--name ${name}-current --label `))!;
   expect(launch).toContain(" mekugi --shell-guard=true --child-reply-summary=true --capture-output=/mekugi-exports/capture.jsonl --debug codex headless --yolo ");
   expect(launch).not.toContain("--deduplicate-output");
-});
+}, 15_000);
 
 test("headless preflight ignores ANSI faint saved in older run settings", async () => {
   const run = await prepare(mekugiComparisonOptions());

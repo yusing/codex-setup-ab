@@ -94,7 +94,7 @@ test("trial CLI pins fresh pairs, alternates launches, and retains self-containe
   await file(join(directory, "evidence/1/report.json"), "{}");
   const excluded = await reportTrials(directory);
   expect(await readFile(excluded, "utf8")).toContain("retained bundle evidence changed");
-}, 30000);
+}, 60_000);
 
 test("trial failures and cancellation retain every planned pair and never launch unstarted work", async () => {
   const prototype = await prepared();

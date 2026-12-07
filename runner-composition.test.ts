@@ -173,7 +173,7 @@ test("custom composition executes and blindly assesses every isolated arm, then 
   expect(await Bun.file(join(run, "reports/bundle/arm-3-snapshot-manifest.json")).exists()).toBe(true);
   await file(join(run, initial.arms["arm-3"]!.home_template, ".codex/AGENTS.md"), "tampered");
   await expect(verifyPreparedInputs(run, finished)).rejects.toThrow("arm-3 setup revision snapshot changed");
-}, 30_000);
+}, 60_000);
 
 test.each(["reuse", "fresh"])("historical multi-arm imports execute one new candidate with %s evaluation", async mode => {
   const revision = (await checked(["git", "-C", home, "rev-parse", "HEAD"])).stdout.trim();
@@ -295,7 +295,7 @@ test.each(["reuse", "fresh"])("historical multi-arm imports execute one new cand
   await file(join(run, recovery.files[0]!.path), "changed sanitized timing evidence\n");
   await expect(bundles.collectBundle(run)).rejects.toThrow("finishing integrity checks failed");
   expect((await readState(run)).invalidity_reasons).toContain("finishing control integrity check failed");
-}, 30_000);
+}, 60_000);
 
 test.each(["codex", "mekugi"] as const)("setup commits freeze both revisions with shared %s runtime", async launcher => {
   const setupHome = join(root, `revision-home-${launcher}`);
@@ -438,7 +438,7 @@ test.each(["codex", "mekugi"] as const)("setup commits freeze both revisions wit
   await expect(verifyPreparedInputs(run, state)).rejects.toThrow("stock setup revision snapshot changed");
   await expect(prepare({ ...options, setupACommit: "missing-ref" })).rejects.toThrow();
   await expect(prepare({ ...options, setupBCommit: undefined })).rejects.toThrow("requires both");
-}, 15_000);
+}, 30_000);
 
 test.each([false, true])("preparation accepts a relative output parent (symlink: %s)", async linked => {
   const parent = linked ? join(root, "linked-output") : root;

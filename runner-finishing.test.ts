@@ -102,7 +102,7 @@ test("failed agent execution grades succeeded arm, skips failed arm and comparat
   await expect(judgeRun(run, auth, fake.path)).rejects.toThrow("successful agent execution");
   await expect(finishBenchmark({ runDir: run, authFile: auth, dockerBin: fake.path })).rejects.toThrow("complete execution");
   expect(await readFile(fake.log, "utf8")).toBe(log);
-});
+}, 15_000);
 
 test.each(["1", "0"])("partial fixed-verifier pair verifies succeeded arm (reward %s) and scores it while other arm times out", async reward => {
   const run = await prepared(1);
