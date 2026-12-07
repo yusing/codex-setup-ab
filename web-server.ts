@@ -22,6 +22,7 @@ import type { RunState } from "./types";
 import html from "./web/index.html" with { type: "text" };
 import css from "./web/style.css" with { type: "text" };
 import javascript from "./web/app.js" with { type: "text" };
+import favicon from "./web/favicon.ico" with { type: "file" };
 import interfaceFont from "./web/fonts/ibm-plex-sans-latin.woff2" with { type: "file" };
 import fontLicense from "./web/fonts/OFL.txt" with { type: "text" };
 
@@ -639,6 +640,7 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
         if (req.method === "GET" && url.pathname === "/") return new Response(html as unknown as string, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
         if (req.method === "GET" && url.pathname === "/style.css") return new Response(css, { headers: { "Content-Type": "text/css", "Cache-Control": "no-cache" } });
         if (req.method === "GET" && url.pathname === "/app.js") return new Response(javascript, { headers: { "Content-Type": "text/javascript", "Cache-Control": "no-cache" } });
+        if (req.method === "GET" && url.pathname === "/favicon.ico") return new Response(Bun.file(favicon), { headers: { "Content-Type": "image/vnd.microsoft.icon" } });
         if (req.method === "GET" && url.pathname === "/fonts/ibm-plex-sans-latin.woff2") return new Response(Bun.file(interfaceFont), { headers: { "Content-Type": "font/woff2" } });
         if (req.method === "GET" && url.pathname === "/fonts/OFL.txt") return new Response(fontLicense, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
         if (req.method === "GET" && url.pathname === "/api/config") return json({ token, defaults, models: CODEX_MODELS, reasoningEfforts: REASONING_EFFORTS, comparisons: COMPARISONS, tasks: taskCatalog(), commands: COMMAND_OPTIONS, actions: ACTIONS, paidCommands: [...PAID] });

@@ -271,6 +271,15 @@ test("workbench serves its interface font locally", async () => {
   expect(await (await fetch(origin + "/fonts/OFL.txt")).text()).toContain("SIL OPEN FONT LICENSE");
 });
 
+test("workbench serves its favicon locally", async () => {
+  const response = await fetch(origin + "/favicon.ico");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("image/vnd.microsoft.icon");
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(
+    await readFile(join(import.meta.dir, "web/favicon.ico")),
+  );
+});
+
 test.each([false, true])("evidence references preserve the absolute path when clipboard denied is %s", async denied => {
   const source = (await (await fetch(origin + "/app.js")).text()).replace(/\ninit\(\);\s*$/, "");
   const reference = "Booking Ledger\nEvidence directory: /tmp/evidence with spaces\nWorkbench entry: entry-id";
