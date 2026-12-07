@@ -491,7 +491,14 @@ function metricTable(report, state, labels) {
     ["Behavioral grade", arm => gradeChip(obj(report.evidence_dimensions)[arm]), "", true],
     ["Agent time", arm => duration(values(arm).result.agent_elapsed_ms) + (values(arm).result.recovery ? " (recovered Docker container duration)" : ""), "agent_elapsed_ms"],
     ["Estimated API cost", arm => typeof values(arm).totals.estimated_api_usd === "number" ? "$" + metric(values(arm).totals.estimated_api_usd, 6) : "Unknown", "estimated_api_usd"],
-    ["Total tokens", arm => metric(values(arm).totals.total_tokens), "total_tokens"],
+    ["Input tokens", arm => metric(values(arm).totals.input_tokens), "input_tokens"],
+    ["Cached input tokens", arm => {
+      const { input_tokens: input, cached_input_tokens: cached } = values(arm).totals;
+      const rate = Number.isFinite(input) && input > 0 && Number.isFinite(cached)
+        ? ` (${metric(cached / input * 100, 2)}% of input)` : "";
+      return metric(cached) + rate;
+    }, "cached_input_tokens"],
+    ["Output tokens", arm => metric(values(arm).totals.output_tokens), "output_tokens"],
     ["Command time", arm => typeof values(arm).totals.command_seconds === "number" ? metric(values(arm).totals.command_seconds, 2) + " s" : "Unknown", "command_seconds"],
   ];
   const change = (arm, key) => {

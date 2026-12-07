@@ -53,10 +53,12 @@ and [reevaluation](cli.md#reevaluate-retained-implementations).
   simplicity carry equal top priority, followed by completeness, implementation
   performance, maintainability, approach, and test quality. Agent command time is not
   implementation performance; missing historical dimensions remain unassessed. Full
-  judge evidence is expandable, and token breakdowns, pricing, execution evidence, and
+  judge evidence is expandable. Pair measurements show input, cached input, and
+  output tokens. Cached input is part of input, and its cache rate is the share
+  of input tokens served from cache. Pricing details, execution evidence, and
   diagnostics live in the optional technical report and downloads. Pending or
-  infrastructure-unassessed grades are not graded; a failed grade requires an assessed
-  failure.
+  infrastructure-unassessed grades are not graded. A failed grade requires an
+  assessed failure.
 - **Streaming safety**: Preparation shows progress without placeholder result columns,
   and failures retain status and logs. Codex/Mekugi messages render safe Markdown; tool
   events show short status text instead of raw transport JSON, and incomplete records

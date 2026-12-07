@@ -87,6 +87,42 @@ test("preparation has progress rather than fabricated pair measurements", async 
   expect(runInNewContext(source + "\nresultContent(input)", { input: preflightFailed })).toContain("No results collected");
 });
 
+test("pair measurements break down retained token counts and cache rates", async () => {
+  const directory = await pair();
+  await file(join(directory, "reports/report.json"), JSON.stringify({
+    arms: {
+      stock: { usage: { complete: true, totals: {
+        input_tokens: 400, cached_input_tokens: 200, output_tokens: 100,
+        total_tokens: 500,
+      } } },
+      current: { usage: { complete: true, totals: {
+        input_tokens: 800, cached_input_tokens: 600, output_tokens: 80,
+        total_tokens: 880,
+      } } },
+    },
+    current_minus_stock_percent: {
+      input_tokens: 100, cached_input_tokens: 200, output_tokens: -20,
+    },
+  }));
+  const entry = await attach(directory);
+  const input = await (await fetch(`${origin}/api/entries/${entry.id}`)).json();
+  const source = (await (await fetch(origin + "/app.js")).text())
+    .replace(/\ninit\(\);\s*$/, "");
+  const html = runInNewContext(source + "\nresultContent(input)", { input });
+  const table = html.split('aria-label="Pair measurements">')[1]!.split("</table>")[0]!;
+  expect(table).not.toContain("<th>Total tokens</th>");
+  for (const [label, baseline, candidate, change] of [
+    ["Input tokens", "400", "800", "+100%"],
+    ["Cached input tokens", "200 (50% of input)", "600 (75% of input)", "+200%"],
+    ["Output tokens", "100", "80", "-20%"],
+  ]) {
+    expect(table).toContain(
+      `<th>${label}</th><td class="metric a">${baseline}</td>`
+      + `<td class="metric b">${candidate}<span class="metric-change">${change}</span></td>`,
+    );
+  }
+});
+
 async function file(path: string, contents: string): Promise<void> {
   await mkdir(join(path, ".."), { recursive: true });
   await writeFile(path, contents);

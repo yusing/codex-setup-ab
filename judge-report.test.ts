@@ -430,7 +430,10 @@ test("third-arm quality winner maps through both blind orders and missing third-
   const source = (await readFile(join(import.meta.dir, "web/app.js"), "utf8")).replace(/\ninit\(\);\s*$/, "");
   const { runInNewContext } = await import("node:vm");
   const html = runInNewContext(source + "\nmetricTable(report, {}, report.arm_labels)", { report: missing });
-  for (const label of ["Total tokens", "Estimated API cost", "Command time"]) {
+  for (const label of [
+    "Input tokens", "Cached input tokens", "Output tokens",
+    "Estimated API cost", "Command time",
+  ]) {
     const cells = html.split("<tr><th>" + label + "</th>")[1].split("</tr>")[0].split("<td").slice(1);
     expect(cells[2]).toContain(">Unknown<span");
     expect(cells[2]).toContain("Not available");
