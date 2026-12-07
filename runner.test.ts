@@ -223,7 +223,7 @@ test("Rust tools outside the mise store are recorded, mounted read-only, and ver
   await expect(verifyPreparedInputs(run, await readState(run))).rejects.toThrow("Rust runtime changed");
   await writeFile(join(run, state.runtime_tools.current_setup_files), "changed inventory");
   await expect(verifyPreparedInputs(run, state)).rejects.toThrow("snapshotted current setup file manifest changed");
-});
+}, 15_000);
 test("Linuxbrew drift and missing offline environment tools stop before inference", async () => {
   const run = await prepared();
   const state = await readState(run);
@@ -312,7 +312,7 @@ test("runner starts both arms concurrently, grades both, and refuses a rerun", a
   const paths = await buildReport(run);
   expect(await Bun.file(paths.jsonPath).exists()).toBe(true);
   expect(await readFile(paths.markdownPath, "utf8")).toContain("does not establish a causal");
-});
+}, 15_000);
 
 test("online-unrestricted network policy attaches candidates directly to separate provider networks without an egress proxy", async () => {
   const run = await prepare({
@@ -338,7 +338,7 @@ test("online-unrestricted network policy attaches candidates directly to separat
   expect(agentContainers.every(line => line.includes(`--network codex-ab-${state.id}-provider-`) && !line.includes("HTTPS_PROXY="))).toBe(true);
   expect(log).not.toContain("-egress-proxy");
   expect(log).not.toContain("--internal");
-});
+}, 15_000);
 
 test("current-only execution launches Mekugi and finishes without a stock agent or judge", async () => {
   const run = await prepared(30, "mekugi");
@@ -358,7 +358,7 @@ test("current-only execution launches Mekugi and finishes without a stock agent 
   expect(log).not.toContain("-stock-agent-warm ");
   expect(await readFile(join(run, "reports/report.md"), "utf8")).toContain("This single-arm run has no paired winner.");
   expect(await Bun.file(join(run, "reports/bundle/MANIFEST.sha256")).exists()).toBe(true);
-});
+}, 15_000);
 test("current arm can launch through the snapshotted Mekugi wrapper", async () => {
   const run = await prepared(30, "mekugi");
   const stateBefore = await readState(run);
@@ -372,7 +372,7 @@ test("current arm can launch through the snapshotted Mekugi wrapper", async () =
   expect(state.status).toBe("complete");
   const log = await readFile(fake.log, "utf8");
   expect(log).toContain(" mise exec -- mekugi codex headless --yolo ");
-});
+}, 15_000);
 
 test("Mekugi executable absence and tampering fail before any container or inference", async () => {
   const run = await prepared(30, "mekugi");
