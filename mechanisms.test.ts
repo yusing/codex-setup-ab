@@ -77,6 +77,14 @@ test("failed patches and patch-looking programs do not establish completed chang
   }
 });
 
+test("completed FileChange items with empty changes map still record an edit event", () => {
+  const trace = workflowTrace([
+    { timestamp: timestamp(6), type: "event_msg", payload: { type: "item_completed", item: { type: "FileChange", id: "exec-1", status: "completed", changes: {} } } },
+    { timestamp: timestamp(7), type: "event_msg", payload: { type: "item_completed", item: { type: "FileChange", id: "exec-2", status: "failed", changes: {} } } },
+  ]);
+  expect(trace.events).toEqual([{ line: 1, timestamp: timestamp(6), kind: "edit" }]);
+});
+
 test("absent policy never gets inferred from behavior; missing events stay unknown", () => {
   const usage = meter();
   const result = explainMechanisms([{ arm: "current", usage }]);

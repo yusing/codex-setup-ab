@@ -193,6 +193,15 @@ test("classifies context_rot on compactions, peak input pressure, or long traili
     behavior: failBehavior(),
   });
   expect(trailing.buckets).toContain("context_rot");
+
+  const manyCommands = Array.from({ length: 16 }, (_, i) => evt("command", i + 1, { exit_code: 0 }));
+  const withChangedFiles = classifyArmFailure({
+    arm: "current",
+    result: baseResult({ changed_files: ["agent_uninstall.go"] }),
+    usage: makeUsage({ events: manyCommands, turns: 17 }),
+    behavior: failBehavior(),
+  });
+  expect(withChangedFiles.buckets).not.toContain("context_rot");
 });
 
 test("classifies regression when existing tests fail while new criteria pass", () => {

@@ -288,7 +288,7 @@ export function classifyArmFailure(input: ArmFailureInput): ArmFailureClassifica
   const turns = totalTurns(usage);
   if (lastEditIndex >= 0 && events.length - 1 - lastEditIndex >= 10) {
     contextEvidence.push(`${events.length - 1 - lastEditIndex} trailing workflow events after last edit without progress`);
-  } else if (lastEditIndex === -1 && events.length >= 15 && (turns ?? 0) >= 15) {
+  } else if (lastEditIndex === -1 && events.length >= 15 && (turns ?? 0) >= 15 && (result?.changed_files?.length ?? 0) === 0) {
     contextEvidence.push(`${events.length} workflow events across ${turns} turns with no edits`);
   }
   add("context_rot", contextEvidence);

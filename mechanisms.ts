@@ -213,7 +213,7 @@ export function createWorkflowTrace(source: string): { consume(event: ObjectValu
     }
     if (event.type !== "event_msg" || payload.type !== "item_completed") return;
     const item = object(payload.item);
-    if (item.type === "FileChange" && item.status === "completed" && Object.keys(object(item.changes)).length > 0) {
+    if (item.type === "FileChange" && item.status === "completed") {
       trace.events.push({ ...base, kind: "edit" });
     }
     if (item.type !== "CommandExecution" || item.status !== "completed") return;
