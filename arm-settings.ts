@@ -32,7 +32,13 @@ export function validateArmSettings(
   const settings = parseArmSettings(
     state.arm_settings ?? {}, Object.keys(state.arms), origin,
   );
-  for (const [arm, value] of Object.entries(settings)) {
+  for (const arm of Object.keys(state.arms)) {
+    const value = settings[arm] ?? {};
+    const model = value.model ?? state.execution.model;
+    const effort = value.reasoning_effort ?? state.execution.reasoning_effort;
+    if (model === "gpt-6.3-astra" && (effort === "none" || effort === "minimal")) {
+      throw new Error(model + " does not support " + effort + " reasoning in " + arm);
+    }
     if (value.mekugi_flags?.length && !usesMekugi(state, arm)) throw new Error(`Mekugi flags require the Mekugi launcher in ${arm}`);
     if (value.model && (state.comparison === "codex-mekugi-grok") !== (value.model === "grok:grok-4.7")) throw new Error(`Model does not match the launcher in ${arm}`);
     if (state.comparison === "duplicate-output" && value.mekugi_flags?.some(flag => /^--deduplicate-output(?:=|$)/.test(flag))) throw new Error("The duplicate-output comparison owns its treatment flag");

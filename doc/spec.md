@@ -100,9 +100,11 @@ The [launch catalog](../launch.ts) owns task choices and defaults:
     and launcher comparisons (default `$HOME/projects/mekugi`)
   - `CODEX_AB_SQLITE_UTILS_SOURCE`: sqlite-utils checkout (default `/var/tmp/codex-ab-sqlite-utils-source`)
 - **Models**: `gpt-6-astra` (default), `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6.2-astra`,
-  and `gpt-6.2-sol`.
+  `gpt-6.2-sol`, and `gpt-6.3-astra`. Model availability depends
+  on the configured provider and client, and older baselines keep their recorded model.
 - **Reasoning effort**: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, and
-  `ultra` (usability depends on provider/model support). Defaults are `medium` for NVM,
+  `ultra` (usability depends on provider/model support). GPT-6.3 Astra does not support
+  `none` or `minimal`. Defaults are `medium` for NVM,
   Gin, Flask, and Express; `xhigh` for skills-manager, sqlite-utils, and
   `mekugi-source-tools`; and `high` for `codex-mekugi-grok`. Override with
   `--reasoning-effort`.

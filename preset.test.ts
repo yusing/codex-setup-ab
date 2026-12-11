@@ -79,6 +79,27 @@ esac
   }
 }
 
+test("Codex and Mekugi candidate launches keep GPT-6 Astra by default and honor explicit model choices", () => {
+  for (const preset of ["stock-current", "stock-mekugi"]) {
+    const config = launchConfiguration({ preset });
+    expect(config.prepare.model).toBe("gpt-6-astra");
+    expect(config.prepare.reasoningEffort).toBe("medium");
+    for (const model of ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"]) {
+      expect(launchConfiguration({ preset, model }).prepare.model).toBe(model);
+    }
+  }
+  expect(launchConfiguration({ preset: "codex-mekugi-grok" }).prepare.model).toBe("grok:grok-4.7");
+});
+
+test("every built-in Codex task supports its default effort with explicit GPT-6.3 Astra", () => {
+  for (const task of taskCatalog()) {
+    if (task.id === "custom") continue;
+    const config = launchConfiguration({ task: task.id, model: "gpt-6.3-astra" });
+    expect(config.prepare.model).toBe("gpt-6.3-astra");
+    expect(["medium", "xhigh"]).toContain(config.prepare.reasoningEffort);
+  }
+});
+
 test("Terra launch preserves model and reasoning selection", () => {
   for (const effort of ["none", "high", "max"]) {
     const config = launchConfiguration({ preset: "stock-mekugi", model: "gpt-6.1-terra", "reasoning-effort": effort });
@@ -221,8 +242,24 @@ test("launch selects the default image for the built-in task's toolchain", async
   expect(missing.calls).toContain("build --target lean -t codex-ab:lean .");
 });
 
-test.each(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"])("launch accepts %s reasoning", effort => {
+test.each(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"])("default model keeps %s reasoning", effort => {
   expect(launchConfiguration({ "reasoning-effort": effort }).prepare.reasoningEffort).toBe(effort);
+});
+
+test.each(["low", "medium", "high", "xhigh", "max", "ultra"])("GPT-6.3 Astra launch accepts %s reasoning", effort => {
+  expect(launchConfiguration({ model: "gpt-6.3-astra", "reasoning-effort": effort }).prepare.reasoningEffort).toBe(effort);
+});
+
+test.each(["none", "minimal"])("GPT-6.3 Astra launch rejects %s reasoning on each effective arm", effort => {
+  expect(() => launchConfiguration({ model: "gpt-6.3-astra", "reasoning-effort": effort })).toThrow("gpt-6.3-astra does not support " + effort + " reasoning in stock");
+  expect(() => launchConfiguration({ model: "gpt-6.3-astra", "arm-settings": JSON.stringify({ current: { reasoning_effort: effort } }) }))
+    .toThrow("gpt-6.3-astra does not support " + effort + " reasoning in current");
+  expect(() => launchConfiguration({ model: "gpt-6.1-terra", "reasoning-effort": effort,
+    "arm-settings": JSON.stringify({ current: { model: "gpt-6.3-astra" } }) }))
+    .toThrow("gpt-6.3-astra does not support " + effort + " reasoning in current");
+  expect(launchConfiguration({ model: "gpt-6.1-terra", "reasoning-effort": effort,
+    "arm-settings": JSON.stringify({ current: { model: "gpt-6.3-astra", reasoning_effort: "high" } }) })
+    .prepare.armSettings?.current?.reasoning_effort).toBe("high");
 });
 
 test("parallel work is opt-in and independent of trial scheduling", () => {

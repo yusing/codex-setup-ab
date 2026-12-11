@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { parseArmImports } from "./control";
 import { parseArmConfigurations } from "./arms";
-import { CODEX_MODELS, REASONING_EFFORTS } from "./types";
+import { CODEX_MODELS, DEFAULT_CODEX_MODEL, REASONING_EFFORTS } from "./types";
 import { BOOLEAN_FLAGS, COMMAND_OPTIONS } from "./cli-options";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -66,7 +66,7 @@ Import options (launch or run):
 
 Prepare options:
   --profile NAME        mekugi (default), godoxy-icons, skills-mgr-bundle, or task
-  --model NAME          Codex comparisons: ${CODEX_MODELS.map(({ id }) => id === "gpt-6-astra" ? `${id} (default)` : id).join(", ")}
+  --model NAME          Codex comparisons: ${CODEX_MODELS.map(({ id }) => id === DEFAULT_CODEX_MODEL ? `${id} (default)` : id).join(", ")}
   --parallel-work       ask both agents to delegate independent work in parallel
   --reasoning-effort N   ${REASONING_EFFORTS.join(", ")}
   --source DIR          source Git repository

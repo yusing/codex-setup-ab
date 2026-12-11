@@ -6,12 +6,14 @@ export type CodexLauncher = "codex" | "mekugi" | "grok";
 export type Comparison = "custom" | "stock-current" | "setup-commits" | "same-setup" | "stock-mekugi" | "codex-mekugi-grok" | "journal-compaction" | "duplicate-output";
 export const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type ReasoningEffort = typeof REASONING_EFFORTS[number];
+export const DEFAULT_CODEX_MODEL = "gpt-6-astra";
 export const CODEX_MODELS = [
-  { id: "gpt-6-astra", title: "GPT-6 Astra" },
+  { id: DEFAULT_CODEX_MODEL, title: "GPT-6 Astra" },
   { id: "gpt-6.1-sol", title: "GPT-6.1 Sol" },
   { id: "gpt-6.1-terra", title: "GPT-6.1 Terra" },
   { id: "gpt-6.2-astra", title: "GPT-6.2 Astra" },
   { id: "gpt-6.2-sol", title: "GPT-6.2 Sol" },
+  { id: "gpt-6.3-astra", title: "GPT-6.3 Astra" },
 ] as const;
 export type BenchmarkModel = typeof CODEX_MODELS[number]["id"] | "grok:grok-4.7";
 

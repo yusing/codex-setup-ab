@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add GPT-6.3 Astra as an opt-in model in the CLI and workbench with fallback
+  API pricing. Comparison defaults, the judge and retained runs are unchanged.
+
 ## 0.1.1 - 2026-09-09
 
 - Clone the configuration repository instead of requiring a hardcoded instruction-file list; preserve tracked working changes and record commit/tree provenance.

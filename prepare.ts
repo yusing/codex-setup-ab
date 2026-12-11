@@ -1,7 +1,7 @@
 import { parallelWorkTask, parseArmSettings, validateArmSettings } from "./arm-settings";
 import { validateSkillSelection } from "./setup-skills";
 import { compositionKeys, parseArmConfigurations } from "./arms";
-import { CODEX_MODELS, REASONING_EFFORTS, armNames } from "./types";
+import { CODEX_MODELS, DEFAULT_CODEX_MODEL, REASONING_EFFORTS, armNames } from "./types";
 import { chmod, copyFile, cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -788,7 +788,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const grokVersion = grokBinary ? (await checked([grokBinary, "--version"])).stdout.trim() : undefined;
   if (grokBinary && !/^grok \d+\.\d+\.\d+/.test(grokVersion ?? "")) throw new Error(`unexpected Grok version: ${grokVersion}`);
   if (options.model && !CODEX_MODELS.some(item => item.id === options.model) && !(grokComparison && options.model === "grok:grok-4.7")) throw new Error("unsupported benchmark model");
-  const model: BenchmarkModel = grokComparison ? "grok:grok-4.7" : options.model ?? "gpt-6-astra";
+  const model: BenchmarkModel = grokComparison ? "grok:grok-4.7" : options.model ?? DEFAULT_CODEX_MODEL;
   if (options.model && grokComparison && options.model !== model) throw new Error(`${comparison} uses ${model}`);
   if (!(await exists(join(source, ".git")))) throw new Error(`source is not a Git worktree: ${source}`);
   const runDir = await realpath(await mkdtemp(join(options.outputParent ?? "/var/tmp", "task-run-")));

@@ -148,6 +148,8 @@ const FALLBACK_USD_PER_MILLION: Record<string, {
   "gpt-6.1-sol": { prompt: 2, completion: 10, input_cache_read: 0.1, input_cache_write: 2.5, long_prompt: 4, long_completion: 15, long_input_cache_read: 0.2, long_input_cache_write: 5 },
   "gpt-6.1-terra": { prompt: 1, completion: 5, input_cache_read: 0.05, input_cache_write: 1.25, long_prompt: 2, long_completion: 7.5, long_input_cache_read: 0.1, long_input_cache_write: 2.5 },
   "gpt-6.2-astra": { prompt: 8, completion: 40, input_cache_read: 0.4, input_cache_write: 10, long_prompt: 16, long_completion: 60, long_input_cache_read: 0.8, long_input_cache_write: 20 },
+  // List rates: Standard with 30-minute prompt-cache writes.
+  "gpt-6.3-astra": { prompt: 8, completion: 40, input_cache_read: 0.4, input_cache_write: 10, long_prompt: 16, long_completion: 60, long_input_cache_read: 0.8, long_input_cache_write: 20 },
   "gpt-6.2-sol": { prompt: 2, completion: 10, input_cache_read: 0.1, input_cache_write: 2.5, long_prompt: 4, long_completion: 15, long_input_cache_read: 0.2, long_input_cache_write: 5 },
   "gpt-6-sol": { prompt: 2, completion: 10, input_cache_read: 0.2, input_cache_write: 2.5, long_prompt: 4, long_completion: 15, long_input_cache_read: 0.4, long_input_cache_write: 5 },
   "gpt-6-luna": { prompt: 0.1, completion: 0.5, input_cache_read: 0.01, input_cache_write: 0.125, long_prompt: 0.2, long_completion: 0.75, long_input_cache_read: 0.02, long_input_cache_write: 0.25 },

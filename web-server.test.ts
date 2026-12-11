@@ -1066,8 +1066,10 @@ test.each([
   ["gpt-6.1-terra", "GPT-6.1 Terra"],
   ["gpt-6.2-astra", "GPT-6.2 Astra"],
   ["gpt-6.2-sol", "GPT-6.2 Sol"],
+  ["gpt-6.3-astra", "GPT-6.3 Astra"],
 ])("the workbench offers %s for shared and per-arm launch selection", async (id, title) => {
   const config = await (await fetch(origin + "/api/config")).json();
+  expect(config.defaults.model).toBe("gpt-6-astra");
   const model = config.models.find((item: { id: string }) => item.id === id);
   expect(model).toMatchObject({ title });
   expect(launchConfiguration({ ...config.defaults, model: model.id }).prepare.model).toBe(id);

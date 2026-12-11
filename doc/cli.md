@@ -32,6 +32,11 @@ includes Node, Bun, Python, and Ubuntu Git (with
 and protected-runtime tools. The Rust target adds pinned Rust and a C compiler.
 Images do not include a host setup or credentials.
 
+Codex comparisons default to `gpt-6-astra`. Selecting `--model gpt-6.3-astra`
+requires Codex 0.177.0 or later and provider access for the model. Rebuild any
+reused image whose Codex version predates that minimum. Existing runs retain
+their recorded image and model.
+
 Pair preparation checks and builds the selected image automatically. Manual build
 commands for agent-directed setup:
 
@@ -272,8 +277,10 @@ Verified knowledge cutoffs (checked October 29, 2026):
 [`gpt-6.1-sol`](https://developers.openai.com/api/docs/models/gpt-6.1-sol) are April 30,
 2026; [`gpt-6.2-astra`](https://developers.openai.com/api/docs/models/gpt-6.2-astra) is
 May 18, 2026; [`gpt-6.2-sol`](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
-is June 1, 2026. Every baseline above postdates all four cutoffs; verify other models
-(including Grok) separately. The
+is June 1, 2026. OpenAI also documents a May 18, 2026 cutoff for
+[`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
+Every baseline above postdates all five cutoffs; verify other models (including Grok)
+separately. The
 [skills manager](../tasks/skills-mgr-agent-cli/README.md),
 [remote uninstall](../tasks/skills-mgr-remote-uninstall/README.md),
 [fast conditional acquisition](../tasks/skills-mgr-get-short-circuit/README.md), and

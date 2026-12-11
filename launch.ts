@@ -3,7 +3,7 @@ import { parseArmImports } from "./control";
 import { evaluationPlan } from "./evaluation";
 import { readState, writeState } from "./state";
 import { compositionKeys, parseArmConfigurations } from "./arms";
-import { CODEX_MODELS, REASONING_EFFORTS } from "./types";
+import { CODEX_MODELS, DEFAULT_CODEX_MODEL, REASONING_EFFORTS } from "./types";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -54,7 +54,7 @@ export function taskCatalog() {
 }
 export function launchDefaults(): CliOptions {
   return {
-    preset: "stock-current", task: "nvm-download-no-eval", model: "gpt-6-astra", count: "1", order: "concurrent",
+    preset: "stock-current", task: "nvm-download-no-eval", model: DEFAULT_CODEX_MODEL, count: "1", order: "concurrent",
     "current-home": homedir(), image: process.env.CODEX_AB_IMAGE ?? "",
     "docker-bin": process.env.CODEX_AB_DOCKER_BIN ?? "docker",
     "mekugi-source": mekugiSource(),
@@ -85,7 +85,7 @@ export function launchConfiguration(input: CliOptions): { prepare: PrepareOption
   const count = positive(stringOption(o, "count", "1"), "Repeat count");
   const order = stringOption(o, "order", "concurrent");
   if (order !== "concurrent" && order !== "alternating") throw new Error("Order must be concurrent or alternating");
-  const model = comparison === "codex-mekugi-grok" ? "grok:grok-4.7" : stringOption(o, "model", "gpt-6-astra");
+  const model = comparison === "codex-mekugi-grok" ? "grok:grok-4.7" : stringOption(o, "model", DEFAULT_CODEX_MODEL);
   if (comparison !== "codex-mekugi-grok" && !CODEX_MODELS.some(item => item.id === model)) throw new Error(`Model must be ${CODEX_MODELS.map(item => item.id).join(", ")}`);
   const effort = stringOption(o, "reasoning-effort", comparison === "codex-mekugi-grok" ? "high" : task.effort);
   if (!REASONING_EFFORTS.some(value => value === effort)) throw new Error(`Choose reasoning effort: ${REASONING_EFFORTS.join(", ")}`);

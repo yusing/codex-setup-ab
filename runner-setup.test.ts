@@ -23,7 +23,7 @@ test("same-setup uses one immutable configuration for both arms and rejects drif
   expect(await readlink(join(run, "snapshots/current/home/ubuntu/linked-guidance"))).toBe("AGENTS.md");
   const state = await readState(run);
   expect(state.operator).toEqual({ uid: 1000, gid: 1000 });
-  expect(state.execution.current_launcher).toBe("mekugi");
+  expect(state.execution).toMatchObject({ model: "gpt-6-astra", reasoning_effort: "medium", current_launcher: "mekugi" });
   expect(state.arms.stock.home_template).toBe(state.arms.current.home_template);
   expect(state.mekugi_flags).toEqual([]);
   await verifyPreparedInputs(run, state);
@@ -33,6 +33,7 @@ test("same-setup uses one immutable configuration for both arms and rejects drif
   expect((await runPair({ runDir: run, authFile: auth, dockerBin: fake.path })).status).toBe("complete");
   const launches = (await readFile(fake.log, "utf8")).split("\n").filter(line => (line.includes(" exec --json ") || line.includes(" headless --yolo ")));
   expect(launches).toHaveLength(2);
+  expect(launches.every(line => line.includes("--model gpt-6-astra"))).toBe(true);
   expect(launches.some(line => line.includes(" mise exec -- codex exec "))).toBe(true);
   expect(launches.some(line => line.includes(" mise exec -- sh -c ") && line.includes("mekugi --capture-output=/mekugi-exports/capture.jsonl --debug codex headless --yolo "))).toBe(true);
   expect(launches.every(line => line.includes(`${state.runtime_tools.current_setup_installs}:${state.runtime_tools.current_setup_installs}:ro`))).toBe(true);
@@ -124,7 +125,7 @@ test("stock-mekugi shares configured tools while isolating current-home guidance
     reviewTreatment: join(root, "unused-treatment"), mekugiSource: captureSource })).rejects.toThrow("does not accept");
 }, 15_000);
 
-test.each(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"] as const)("stock-mekugi accepts an explicit %s/high pair with the selected model", async (model) => {
+test.each(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"] as const)("stock-mekugi accepts an explicit %s/high pair with the selected model", async (model) => {
   const captureSource = join(root, `${model}-stock-mekugi-capture-source`);
   await mkdir(captureSource, { recursive: true });
   const run = await prepare({ source, baseCommit: base, forbiddenCommit: future, taskPath: task,
