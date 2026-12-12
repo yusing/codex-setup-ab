@@ -8,7 +8,7 @@ import { runOwnedContainer } from "./container";
 const liveTest = process.env.CODEX_AB_LIVE_DOCKER === "1" ? test : test.skip;
 const image = process.env.CODEX_AB_LIVE_IMAGE ?? "codex-ab:model-free";
 const docker = process.env.CODEX_AB_DOCKER_BIN ?? "docker";
-const utilityNames = ["update_plan", "apply_patch", "request_user_input", "request_user_input_async", "send_message_to_user_async",
+const utilityNames = ["update_plan", "apply_patch", "send_message_to_user_async",
   "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "get_context_remaining", "new_context_window", "tool_search", "clock__curr_time"];
 liveTest("source judge disables execution flags and its broker restricts source reads", async () => {
   const root = await mkdtemp(join(tmpdir(), "judge-boundary-live-"));

@@ -32,6 +32,7 @@ test("judge registration disables executable tools and keeps broker paths outsid
   const config = Bun.TOML.parse(sourceJudgeConfig(baseCodexConfig("gpt-6.1-sol", "high"))) as any;
   expect(config.sandbox_mode).toBe("read-only"); expect(config.web_search).toBe("disabled");
   expect(config.features.code_mode_host).toBe(true);
+  expect(config.tools.experimental_request_user_input.enabled).toBe(false);
   for (const key of JUDGE_DISABLED_FEATURES) expect(config.features[key]).toBe(false);
   expect(config.mcp_servers.source_reader.required).toBe(true);
   expect(config.mcp_servers.source_reader.default_tools_approval_mode).toBe("approve");

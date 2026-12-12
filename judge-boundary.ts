@@ -15,6 +15,7 @@ export const JUDGE_DISABLED_FEATURES = ["shell_tool", "multi_agent", "multi_agen
 export function sourceJudgeConfig(base: string): string {
   return base.replace('sandbox_mode = "danger-full-access"', 'sandbox_mode = "read-only"').replace('\n[projects.', '\nweb_search = "disabled"\n[projects.')
     + '\n[features]\ncode_mode_host = true\n' + JUDGE_DISABLED_FEATURES.map(key => `${key} = false`).join("\n")
+    + '\n\n[tools.experimental_request_user_input]\nenabled = false'
     + '\n\n[mcp_servers.source_reader]\ncommand = "node"\nargs = ["/reader/reader.mjs"]\nrequired = true\ndefault_tools_approval_mode = "approve"\nenabled_tools = ["list_files", "read_file", "write_check_plan"]\n';
 }
 export async function prepareJudgeReader(root: string): Promise<string> {

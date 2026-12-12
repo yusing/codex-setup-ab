@@ -215,6 +215,9 @@ prepare a fresh run and keep older runs as historical evidence.
 Responses mock with networking disabled to inspect advertised tools without credentials
 or inference. Its allowlist covers the broker reader and native utility tools; generic
 process execution, delegation, plugins, apps, hooks, and image tools are disabled.
+The noninteractive judge sets `tools.experimental_request_user_input.enabled`
+to `false`. The mock rejects both plain and namespaced user-input tools.
+
 Native `apply_patch` remains registered: read-only/never policy denies writes before
 diff emission or patch execution, though verification reads can still expose a
 path-existence or guessed-context oracle beyond the broker's roots (this is not a claim
