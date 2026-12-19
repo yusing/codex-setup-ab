@@ -215,7 +215,12 @@ process.exit(await child.exited);
     await file(path, `#!/bin/sh
 set -u
 mkdir -p '${stateDir}'
-printf '%s %s\\n' "$(date +%s%N)" "$*" >> '${log}'
+# Shell printf can split long collector scripts across concurrent appends.
+if [ "$1" = create ]; then
+  bun -e 'require("node:fs").writeSync(1, process.argv.slice(1).join(" ") + "\\n")' -- "$(date +%s%N)" "$@" >> '${log}' || exit 1
+else
+  printf '%s %s\\n' "$(date +%s%N)" "$*" >> '${log}'
+fi
 operation="$1"; shift
 case "$operation" in
   network)
