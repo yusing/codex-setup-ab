@@ -75,9 +75,80 @@ export function pairedTaskUncertainty(observations: PairedObservation[], options
   };
 }
 
+function pairedCohorts(observations: PairedObservation[]) {
+  const groups = new Map<string, PairedObservation[]>();
+  for (const item of observations) {
+    const key = JSON.stringify([item.source, item.schedule]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(item);
+  }
+  return [...groups.keys()].sort().map(key => groups.get(key)!);
+}
+
 export function pairedUncertaintyByCohort(observations: PairedObservation[], options: BootstrapOptions = {}) {
-  const keys = [...new Set(observations.map(item => JSON.stringify([item.source, item.schedule])))].sort();
-  return keys.map(key => pairedTaskUncertainty(observations.filter(item => JSON.stringify([item.source, item.schedule]) === key), options));
+  return pairedCohorts(observations).map(group => pairedTaskUncertainty(group, options));
+}
+
+function outcomeCounts() {
+  return { wins: 0, losses: 0, both_pass: 0, both_fail: 0, unmatched: 0 };
+}
+
+/** Partition the very same binary pairs used for pass-rate uncertainty. */
+export function pairedOutcomes(baseline_arm: string, treatment_arm: string, passRates: PairedObservation[]) {
+  return pairedCohorts(passRates).map(group => {
+    const { source, schedule } = group[0]!;
+    const totals = outcomeCounts();
+    const tasks = new Map<string, {
+      task_id: string;
+      counts: typeof totals;
+      attempts: { attempt_id: string; outcome: keyof typeof totals }[];
+    }>();
+    for (const { task_id, attempt_id, baseline, treatment } of group) {
+      if ((baseline !== null && baseline !== 0 && baseline !== 1)
+        || (treatment !== null && treatment !== 0 && treatment !== 1)) throw new Error("expected binary pass observations");
+      const outcome = baseline === null || treatment === null ? "unmatched"
+        : baseline === treatment ? baseline ? "both_pass" : "both_fail"
+        : treatment ? "wins" : "losses";
+      if (!tasks.has(task_id)) tasks.set(task_id, { task_id, counts: outcomeCounts(), attempts: [] });
+      const task = tasks.get(task_id)!;
+      task.attempts.push({ attempt_id, outcome });
+      task.counts[outcome]++;
+      totals[outcome]++;
+    }
+    return { baseline_arm, treatment_arm, source, schedule, totals, tasks: [...tasks.values()] };
+  });
+}
+
+export function pairedOutcomesMarkdown(groups: ReturnType<typeof pairedOutcomes>, labels: Record<string, string>,
+  reports: Map<string, { index: number; path: string }>): string {
+  if (!groups.length) return "";
+  const sections = groups.map(({ baseline_arm, treatment_arm, source, schedule, totals, tasks }) => {
+    const label = (arm: string) => labels[arm] ? `${labels[arm]} (\`${arm}\`)` : arm;
+    const row = (name: string, counts: typeof totals, links: string) =>
+      `| ${name} | ${counts.wins} | ${counts.losses} | ${counts.both_pass} | ${counts.both_fail} | ${counts.unmatched} | ${links} |`;
+    const rows = tasks.map(({ task_id, counts, attempts }) => {
+      const links = attempts.flatMap(({ attempt_id, outcome }) => {
+        if (outcome !== "wins" && outcome !== "losses") return [];
+        const name = outcome === "wins" ? "Win" : "Loss";
+        const report = reports.get(attempt_id)!;
+        return [`[${name} ${report.index}](${report.path})`];
+      });
+      return row(task_id.split("@")[0]!, counts, links.join(", "));
+    });
+    if (tasks.length > 1) rows.push(row("All pairs", totals, ""));
+    return `### ${label(treatment_arm)} vs ${label(baseline_arm)} · ${source} / ${schedule}
+
+| Task | Wins | Losses | Both passed | Both failed | Unmatched | Pair reports |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+${rows.join("\n")}`;
+  });
+  return `## Paired outcomes
+
+A win means only the first setup in each heading passed. A loss means
+only the baseline passed. Pairs with either result unscored are unmatched.
+Each repeat counts once here. The uncertainty estimate weights tasks equally.
+
+${sections.join("\n\n")}\n`;
 }
 
 export function uncertaintyMarkdown(groups: Record<string, ReturnType<typeof pairedUncertaintyByCohort>>): string {

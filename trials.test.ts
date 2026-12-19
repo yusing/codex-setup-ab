@@ -121,7 +121,18 @@ test("complete metered pair reports enter the retained aggregate while partial p
     expect(result.joint_success_comparisons.current.agent_seconds.difference.n).toBe(1);
     expect(result.uncertainty["current_minus_stock.pass_rate"][0]).toMatchObject({ matched_tasks: 1, matched_pairs: 3,
       interval: { status: "unavailable" } });
+    expect(result.paired_outcomes).toMatchObject([{
+      baseline_arm: "stock", treatment_arm: "current",
+      totals: { wins: 0, losses: 1, both_pass: 2, both_fail: 0, unmatched: 1 },
+      tasks: [{ attempts: [
+        { attempt_id: `${set.id}-1`, outcome: "both_pass" },
+        { attempt_id: `${set.id}-2`, outcome: "losses" },
+        { attempt_id: `${set.id}-3`, outcome: "unmatched" },
+        { attempt_id: `${set.id}-4`, outcome: "both_pass" },
+      ] }],
+    }]);
     const markdown = await readFile(path, "utf8");
+    expect(markdown).toContain("| 0 | 1 | 2 | 0 | 1 | [Loss 2](trials/2/report.md) |");
     expect(markdown).toContain("### Capability (pass@k) and unattended consistency (pass^k)");
     expect(markdown).toContain("Pair 1 complete setup, source judgments and pricing fixture.");
     expect(result.pairs[3].reason).toBe("no compaction observed");
@@ -133,6 +144,7 @@ test("complete metered pair reports enter the retained aggregate while partial p
     const missing = await reportTrials(directory);
     const missingResult = JSON.parse(await readFile(join(missing, "..", "report.json"), "utf8"));
     expect(missingResult.eligible_pairs).toBe(1);
+    expect(missingResult.paired_outcomes[0].totals).toMatchObject({ both_pass: 1, unmatched: 2 });
     expect(missingResult.pairs[0].reason).toContain("retained bundle evidence changed");
     expect(missingResult.reliability.arms.stock).toMatchObject({ scored: 2, outcomes: { unassessed: 1 } });
   } finally { await rm(directory, { recursive: true, force: true }); }

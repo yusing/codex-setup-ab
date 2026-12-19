@@ -453,6 +453,14 @@ installations to remain unchanged after candidate execution.
   and unstarted slots stay separate). Cost per verified success uses eligible candidate
   spend over all scored attempts (unknown costs make it unavailable; zero successes
   never produce zero cost; judge spend is separate).
+- **Paired outcomes** in v2 trial and suite reports group each setup
+  against the baseline by source and schedule. The `paired_outcomes`
+  array stores totals and per-task counts with each attempt ID and outcome.
+  A win means only the compared setup passed. A loss means only the
+  baseline passed. Both can pass or both can fail. An unscored result on
+  either side makes the pair unmatched. These are the same observations
+  used for matched pass rates, independent of judge preference, timing,
+  cost coverage and eligibility for efficiency comparisons.
 - **Cross-task uncertainty**: Averages repeats within each task and bootstraps matched
   task means with equal task weights, keeping fresh/historical sources and schedules
   separate. Fewer than 2 matched tasks yields no interval; small task sets carry an

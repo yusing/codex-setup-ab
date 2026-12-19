@@ -6,7 +6,7 @@ import { prepareTrials, readTrialSet, reportTrials, runTrials, summarize } from 
 import { sha256, withRunLock } from "./state";
 import type { ArmName } from "./types";
 import { attemptIsScored, classifyAttempt, reliabilityMarkdown, reliabilityReport, type ReliabilityAttempt } from "./reliability";
-import { pairedUncertaintyByCohort, uncertaintyMarkdown, type PairedObservation } from "./uncertainty";
+import { pairedOutcomes, pairedOutcomesMarkdown, pairedUncertaintyByCohort, uncertaintyMarkdown, type PairedObservation } from "./uncertainty";
 
 type SuiteComparison = "stock-current";
 type Schedule = "concurrent" | "alternating";
@@ -27,7 +27,7 @@ interface PairReport {
 }
 interface TrialReport { trial_set: { controls: { task_pack?: { id?: string } } };
   reliability: ReturnType<typeof reliabilityReport>;
-  pairs: Array<{ trial: { run_id: string }; eligible: boolean; report: PairReport | null }> }
+  pairs: Array<{ trial: { run_id: string; index: number }; eligible: boolean; report: PairReport | null }> }
 
 const cleanName = (value: string): boolean => /^[a-z0-9][a-z0-9-]*$/.test(value);
 function localAsset(directory: string, path: string): string {
@@ -119,6 +119,7 @@ async function reportSuiteUnlocked(directory: string, state: SuiteState): Promis
   const rows: Array<{ task: string; setup: SuiteSet["setup"]; planned: number; measured: number; both_pass: number;
     values: Record<ArmName, Record<"agent_seconds" | "estimated_api_usd", number[]>>; report: string }> = [];
   const attempts: ReliabilityAttempt[] = [];
+  const pairReports = new Map<string, { index: number; path: string }>();
   const observations: Record<string, PairedObservation[]> = { pass_rate: [], joint_success_agent_seconds: [], joint_success_estimated_api_usd: [] };
   for (const set of state.sets) {
     const trialDir = join(directory, set.trial_set);
@@ -133,6 +134,8 @@ async function reportSuiteUnlocked(directory: string, state: SuiteState): Promis
     }));
     attempts.push(...report.reliability.attempts);
     for (const pair of report.pairs) {
+      pairReports.set(pair.trial.run_id, { index: pair.trial.index,
+        path: join("..", relative(directory, dirname(reportPath)), "trials", String(pair.trial.index), "report.md") });
       const a = report.reliability.attempts.find(item => item.attempt_id === pair.trial.run_id && item.arm === "stock")!;
       const b = report.reliability.attempts.find(item => item.attempt_id === pair.trial.run_id && item.arm === "current")!;
       const joint = pair.eligible && pair.report?.measurement_complete && classifyAttempt(a) === "pass" && classifyAttempt(b) === "pass";
@@ -169,10 +172,11 @@ async function reportSuiteUnlocked(directory: string, state: SuiteState): Promis
   const destination = await mkdtemp(join(directory, "report-"));
   const reliability = reliabilityReport(attempts);
   const uncertainty = Object.fromEntries(Object.entries(observations).map(([metric, values]) => [metric, pairedUncertaintyByCohort(values)]));
-  const summary = { schema: "codex-ab.suite-report.v2", suite: state, rows, effects, macro, reliability, uncertainty, generated_at: new Date().toISOString() };
+  const paired_outcomes = pairedOutcomes("stock", "current", observations.pass_rate!);
+  const summary = { schema: "codex-ab.suite-report.v2", suite: state, rows, effects, macro, reliability, paired_outcomes, uncertainty, generated_at: new Date().toISOString() };
   const markdown = `# Cross-task benchmark suite\n\nComparison: ${state.comparison}. Schedule: ${state.schedule}. Status: ${state.status}. These are descriptive results, not a causal or significance claim. Every row reports one task with the stock/current setup comparison. Only complete valid pairs whose **both** candidates passed contribute to speed and cost effects. Missing or failed measurements are never zero-filled.\n\n| Task | Setup | Planned pairs | Measured pairs | Both passed | B-A agent seconds | B-A estimated USD |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |\n${rows.map((row, index) => `| ${row.task} | ${row.setup} | ${row.planned} | ${row.measured} | ${row.both_pass} | ${format(effects[index]!.agent_seconds)} | ${format(effects[index]!.estimated_api_usd)} |`).join("\n")}\n\n## Equal-task macro effects\n\nEach eligible task has equal weight, regardless of repetitions.\n\n| Setup | Eligible tasks, time | Mean B-A seconds | Eligible tasks, cost | Mean B-A USD |\n| --- | ---: | ---: | ---: | ---: |\n${Object.entries(macro.agent_seconds).map(([setup, time]) => `| ${setup} | ${time.n} | ${format(time.mean)} | ${macro.estimated_api_usd[setup]?.n ?? 0} | ${format(macro.estimated_api_usd[setup]?.mean ?? null)} |`).join("\n")}\n\n## Per-task evidence\n\n${rows.map(row => `- ${row.task}, ${row.setup}: ${row.report}`).join("\n")}\n\nEstimates are public-list API equivalents, not invoices.\n`;
   await writeFile(join(destination, "report.json"), `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600 });
-  await writeFile(join(destination, "report.md"), `${markdown}\n${reliabilityMarkdown(reliability)}\n${uncertaintyMarkdown(uncertainty)}`, { mode: 0o600 });
+  await writeFile(join(destination, "report.md"), `${markdown}\n${reliabilityMarkdown(reliability)}\n${pairedOutcomesMarkdown(paired_outcomes, {}, pairReports)}\n${uncertaintyMarkdown(uncertainty)}`, { mode: 0o600 });
   return join(destination, "report.md");
 }
 

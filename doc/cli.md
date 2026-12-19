@@ -204,8 +204,10 @@ trial_set="$(./dist/codex-ab prepare-trials --run-dir "$run_dir" --count 4)"
 - **Reporting**: `run-trials` prints an aggregate `report.md` (with paired means,
   medians, sample standard deviations, winner counts, separate judge costs, and inline
   per-pair reports) alongside JSON, checksums, and per-pair bundles (excluding auth
-  homes). Only complete valid paired measurements enter aggregates; missing metrics stay
-  unknown, zero A baselines omit percentage deltas, and negative differences are kept.
+  homes). The paired outcomes table links each win and loss to the pair
+  report. It counts all scored pairs, including pairs without usable
+  timing or cost data. Measurement tables require complete valid pairs.
+  Missing metrics stay unknown and zero baselines omit percentage deltas.
   Regenerate a self-contained report without inference via
   `./dist/codex-ab report-trials --trial-set "$trial_set"`.
 
@@ -323,8 +325,10 @@ suite_run="$(./dist/codex-ab prepare-suite \
 ```
 
 Preparation creates at least two fresh pairs per task/setup and runs model-free
-preflight. The suite executes trial sets sequentially, does not resume interrupted runs,
-and retains partial reports. Its report shows task-level counts plus B-minus-A time and
+preflight. The suite executes trial sets sequentially and retains partial
+reports. Interrupted runs cannot resume. Check **Paired outcomes** for
+tasks where one setup passed and the other failed. Follow the numbered
+links to inspect those runs. The report also shows B-minus-A time and
 estimated cost effects on complete joint-pass pairs (macro mean weights each eligible
 task once; unknown costs are not zero-filled). Results are descriptive, not randomized
 causal estimates.

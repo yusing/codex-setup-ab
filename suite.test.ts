@@ -169,6 +169,13 @@ test("suite report filters to both-passing pairs, leaves missing costs unknown, 
     expect(report.reliability.arms.stock).toMatchObject({ scored: 4, passing: 4, pass_rate: 1, cost_covered: 2, cost_per_verified_success_usd: null });
     expect(report.reliability.arms.current).toMatchObject({ scored: 4, passing: 3, pass_rate: 0.75 });
     expect(report.reliability.arms.current.pass_metrics.macro["2"]).toMatchObject({ k: 2, eligible_tasks: 2, pass_at_k: 1, pass_pow_k: 0.5 });
+    expect(report.paired_outcomes[0]).toMatchObject({
+      totals: { wins: 0, losses: 1, both_pass: 3, both_fail: 0, unmatched: 0 },
+      tasks: [
+        { task_id: `alpha@${"b".repeat(64)}`, counts: { losses: 1, both_pass: 1 } },
+        { task_id: `beta@${"b".repeat(64)}`, counts: { losses: 0, both_pass: 2 } },
+      ],
+    });
     expect(report.uncertainty.pass_rate[0]).toMatchObject({ matched_tasks: 2, matched_pairs: 4, mean_difference: -0.25,
       interval: { status: "unstable", lower: -0.5, upper: 0 } });
     expect(report.uncertainty.joint_success_agent_seconds[0]).toMatchObject({ matched_tasks: 2, matched_pairs: 3, mean_difference: 2 });
@@ -176,6 +183,9 @@ test("suite report filters to both-passing pairs, leaves missing costs unknown, 
       interval: { status: "unavailable" } });
     const markdown = await readFile(reportPath, "utf8");
     expect(markdown).toContain("unknown");
+    expect(markdown).toContain("| All pairs | 0 | 1 | 3 | 0 | 0 |");
+    const lossLink = /\[Loss 2\]\(([^)]+)\)/.exec(markdown)![1]!;
+    expect(await readFile(join(reportPath, "..", lossLink), "utf8")).toContain("alpha, standard, pair 2");
     expect(markdown).toStartWith("# Cross-task benchmark suite\n\n");
     expect(markdown).toContain("| alpha | standard | 2 | 2 | 1 | 1.0000 | unknown |");
     expect(markdown).toContain("### Capability (pass@k) and unattended consistency (pass^k)");

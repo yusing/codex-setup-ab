@@ -10,7 +10,7 @@ import { fetchPricing, type MeteredRollouts } from "./usage";
 import { readState, sha256, withRunLock, writeState } from "./state";
 import type { ArmName, ArmOrder, ArmResult, RunState } from "./types";
 import { attemptIsScored, classifyAttempt, reliabilityMarkdown, reliabilityReport, unavailableAttempt, type ReliabilityAttempt } from "./reliability";
-import { pairedUncertaintyByCohort, uncertaintyMarkdown, type PairedObservation } from "./uncertainty";
+import { pairedOutcomes, pairedOutcomesMarkdown, pairedUncertaintyByCohort, uncertaintyMarkdown, type PairedObservation } from "./uncertainty";
 import { GUIDANCE_LAUNCHER_CELLS, guidanceLauncherEffects, verifyGuidanceLauncherExperiment, type FactorialObservation } from "./factorial";
 
 type Schedule = "concurrent" | "alternating";
@@ -356,6 +356,10 @@ async function reportTrialsUnlocked(directory: string, set: TrialSet): Promise<s
     }
   }
   const uncertainty = Object.fromEntries(Object.entries(observations).map(([key, values]) => [key, pairedUncertaintyByCohort(values)]));
+  const paired_outcomes = arms.slice(1).flatMap(arm =>
+    pairedOutcomes(arms[0]!, arm, observations[`${arm}_minus_${arms[0]!}.pass_rate`]!));
+  const pairReports = new Map(rows.map(({ trial }) =>
+    [trial.run_id, { index: trial.index, path: `trials/${trial.index}/report.md` }]));
   const factorial = set.controls.experiment ? Object.fromEntries(["pass_rate", "joint_success_agent_seconds", "joint_success_estimated_api_usd"].map(metric => {
     const values: FactorialObservation[] = rows.map(row => {
       const joint = row.eligible && Object.values(GUIDANCE_LAUNCHER_CELLS).every(cell => verifiedPass(row.report, cell.arm));
@@ -379,7 +383,7 @@ async function reportTrialsUnlocked(directory: string, set: TrialSet): Promise<s
   const result = { schema: "codex-ab.trial-report.v2", generated_at: new Date().toISOString(), trial_set: set,
     planned_pairs: set.trials.length, eligible_pairs: eligible.length, winners, current_minus_stock: baselineComparisons.current,
     baseline_arm: arms[0], baseline_comparisons: baselineComparisons, arm_labels: armLabels(set.controls),
-    joint_success_comparisons: jointSuccessComparisons, reliability, uncertainty, factorial,
+    joint_success_comparisons: jointSuccessComparisons, reliability, paired_outcomes, uncertainty, factorial,
     judge_estimated_api_usd: { ...summarize(judgeValues), total: judgeValues.length ? judgeValues.reduce((a, b) => a + b, 0) : null },
     pairs: rows };
   const display = (value: number | null): string => value === null ? "unavailable" : String(Number(value.toFixed(6)));
@@ -395,8 +399,8 @@ ${arms.map(arm => `- ${arm}: ${labels[arm]}.`).join("\n")}
 
 These are descriptive paired observations, not a causal claim or statistical significance test.
 Alternating order changes within-pair resource contention; do not pool it with concurrent trials.
-All planned pairs are listed, including failed and unstarted pairs. Only complete, valid paired
-measurements enter the table. A failed behavioral grade can still be a complete measurement.
+All planned pairs are listed, including failed and unstarted pairs. Only complete, valid pairs
+enter the measurement table. A failed behavioral grade can still be a complete measurement.
 Missing values are never zero-filled. Each metric uses only pairs with both finite values;
 percent differences additionally omit zero A baselines. Differences are B minus A.
 Judge costs below are separate from arm costs. Pair checks, usage, timing, pricing and source
@@ -404,6 +408,7 @@ judgments are included inline after the summary; machine evidence is retained un
 
 ${reliabilityMarkdown(reliability, labels)}
 
+${pairedOutcomesMarkdown(paired_outcomes, labels, pairReports)}
 ${uncertaintyMarkdown(uncertainty)}
 
 ${factorial ? `## Guidance and launcher interaction\n\nCells: A minimal/direct, B minimal/Mekugi, C current/direct, D current/Mekugi. The retained plan pins shared controls. Each metric reports B-A, C-A, D-C and (D-C)-(B-A), with its own matched coverage.\n\n${Object.entries(factorial).map(([metric, effect]) => uncertaintyMarkdown(Object.fromEntries(Object.entries(effect).filter(([key]) => key.endsWith("_A") || key.endsWith("_C")).map(([key, value]) => [`${metric}.${key}`, value])) as Parameters<typeof uncertaintyMarkdown>[0])).join("\n")}` : ""}

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { pairedTaskUncertainty, pairedUncertaintyByCohort, type PairedObservation } from "./uncertainty";
+import { pairedOutcomes, pairedTaskUncertainty, pairedUncertaintyByCohort, type PairedObservation } from "./uncertainty";
 
 const pair = (task: string, id: string, difference: number | null): PairedObservation => ({ task_id: task,
   attempt_id: id, baseline: 1, treatment: difference === null ? null : 1 + difference, source: "fresh", schedule: "alternating" });
@@ -32,6 +32,30 @@ test("schedules and historical controls cannot be silently pooled", () => {
   expect(() => pairedTaskUncertainty(values)).toThrow("cannot pool");
   expect(pairedUncertaintyByCohort(values)).toHaveLength(3);
   expect(() => pairedTaskUncertainty([pair("a", "1", 1), pair("a", "1", 2)])).toThrow("duplicate paired");
+});
+
+test("equal pass rates can hide opposing outcomes within and across tasks", () => {
+  const group = pairedOutcomes("stock", "arm-3", [
+    { ...pair("a", "won", 0), baseline: 0 },
+    pair("a", "lost", -1),
+    { ...pair("b", "neither", -1), baseline: 0 },
+    { ...pair("b", "missing", 0), baseline: null },
+    pair("b", "other missing", null),
+    { ...pair("a", "different schedule", 0), schedule: "concurrent" },
+    { ...pair("a", "old", -1), source: "historical" },
+  ]);
+  expect(group).toHaveLength(3);
+  expect(group[0]).toMatchObject({
+    baseline_arm: "stock", treatment_arm: "arm-3", source: "fresh", schedule: "alternating",
+    totals: { wins: 1, losses: 1, both_pass: 0, both_fail: 1, unmatched: 2 },
+    tasks: [
+      { task_id: "a", counts: { wins: 1, losses: 1 } },
+      { task_id: "b", counts: { both_fail: 1, unmatched: 2 } },
+    ],
+  });
+  expect(group[1]!.totals.both_pass).toBe(1);
+  expect(group[2]!.totals.losses).toBe(1);
+  expect(() => pairedOutcomes("stock", "current", [pair("a", "bad", 1)])).toThrow("binary");
 });
 
 test("bootstrap is deterministic and preserves fixed task-level effects", () => {
