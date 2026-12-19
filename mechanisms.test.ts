@@ -12,9 +12,9 @@ const timestamp = (seconds: number): string => new Date(seconds * 1000).toISOStr
 function call(time: number, name: string, args: object) {
   return { timestamp: timestamp(time), type: "response_item", payload: { type: "function_call", name, arguments: JSON.stringify(args) } };
 }
-function command(time: number, text: string, output = "", duration = 0.1) {
+function command(time: number, text: string | string[], output = "", duration = 0.1) {
   return { timestamp: timestamp(time), type: "event_msg", payload: { type: "item_completed", item: {
-    type: "CommandExecution", status: "completed", id: `cmd-${time}`, command: ["/bin/bash", "-c", text], aggregated_output: output, exit_code: 0, duration: { secs: duration, nanos: 0 },
+    type: "CommandExecution", status: "completed", id: `cmd-${time}`, command: Array.isArray(text) ? text : ["/bin/bash", "-c", text], aggregated_output: output, exit_code: 0, duration: { secs: duration, nanos: 0 },
   } } };
 }
 function assessment(time: number, author: string, verdict: "COMMENT" | "APPROVE") {
@@ -125,6 +125,18 @@ test("literal helper scripts expose single tests without evaluating logged shell
     command(3, "shell bash $'cat \\x70arser.ts'"),
   ], "source");
   expect(trace.events.filter(event => event.kind === "test")).toEqual([expect.objectContaining({ kind: "test", wrapper: "shadowtree", seconds: 2, package_seconds: 0.1 })]);
+});
+
+test("direct command arguments keep literal shell characters and word boundaries", () => {
+  const trace = workflowTrace([
+    command(1, ["printf", "%s", "example; go test ./..."]),
+    command(2, ["go", "test ./..."]),
+    command(3, ["go", "test", "-run", "Test(A|B)"]),
+    command(4, ["rtk", "proxy", "bun", "test", "a;b.test.ts"]),
+    command(5, 'go "" test'),
+    command(6, 'go te""st ./...'),
+  ], "source");
+  expect(trace.events.filter(event => event.kind === "test").map(event => event.line)).toEqual([3, 4, 6]);
 });
 
 test("quoted commands, heredocs and conditional code are not execution evidence", () => {

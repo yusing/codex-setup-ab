@@ -105,11 +105,11 @@ interface ListCommand {
 function shellCommands(script: string): ListCommand[] {
   const commands: ListCommand[] = [];
   let words: string[] = [];
-  let word = "";
+  let word: string | undefined;
   let quote: "'" | '"' | null = null;
   let separator: ";" | "&&" | undefined;
   let pending = false;
-  const finishWord = (): void => { if (word) words.push(word); word = ""; };
+  const finishWord = (): void => { if (word !== undefined) words.push(word); word = undefined; };
   /** Returns false for an `&&` without a command on both sides. */
   const finishCommand = (next: ";" | "&&"): boolean => {
     finishWord();
@@ -125,7 +125,7 @@ function shellCommands(script: string): ListCommand[] {
     const char = script[index]!;
     if (quote === "'") {
       if (char === "'") quote = null;
-      else word += char;
+      else word = (word ?? "") + char;
       continue;
     }
     if (char === "$" || char === "`") return [];
@@ -133,30 +133,30 @@ function shellCommands(script: string): ListCommand[] {
       const next = script[++index];
       if (next === undefined) return [];
       if (quote === '"' && !['$', '`', '"', "\\", "\n"].includes(next)) return [];
-      if (next !== "\n") word += next;
+      if (next !== "\n") word = (word ?? "") + next;
       continue;
     }
     if (quote === '"') {
       if (char === '"') quote = null;
-      else word += char;
+      else word = (word ?? "") + char;
       continue;
     }
-    if (char === "'" || char === '"') { quote = char; continue; }
+    if (char === "'" || char === '"') { word ??= ""; quote = char; continue; }
     if (char === "&" && script[index + 1] === "&") {
       index++;
       if (!finishCommand("&&")) return [];
       continue;
     }
     if ("|&<>(){}".includes(char)) return [];
-    if (char === "#" && !word) {
+    if (char === "#" && word === undefined) {
       while (index < script.length && script[index] !== "\n") index++;
       if (!finishCommand(";")) return [];
     } else if (char === ";" || char === "\n") {
       // A newline directly after `&&` continues the list.
-      if (char === "\n" && pending && !word && !words.length) continue;
+      if (char === "\n" && pending && word === undefined && !words.length) continue;
       if (!finishCommand(";")) return [];
     } else if (/\s/.test(char)) finishWord();
-    else word += char;
+    else word = (word ?? "") + char;
   }
   if (quote) return [];
   finishWord();
@@ -224,10 +224,13 @@ export function createWorkflowTrace(source: string): { consume(event: ObjectValu
     trace.events.push({ ...base, kind: "command", seconds: seconds(item.duration), exit_code: typeof item.exit_code === "number" ? item.exit_code : undefined });
     const argv = Array.isArray(item.command) && item.command.every(part => typeof part === "string") ? item.command : [];
     const shell = argv.length >= 3 && /(?:^|\/)(?:bash|sh|zsh)$/.test(argv[0]!) && /^-[a-z]*c$/.test(argv[1]!);
-    const command = mekugiOriginalScript(literalShellScript(typeof item.command === "string" ? item.command : shell ? argv[2]! : argv.join(" ")));
+    // Direct argv already has word boundaries. Shell syntax inside an argument is literal.
+    const script = typeof item.command === "string" ? item.command : shell ? argv[2] : undefined;
+    const parsed: ListCommand[] = script === undefined ? [{ words: argv }]
+      : shellCommands(mekugiOriginalScript(literalShellScript(script)));
     const output = typeof item.aggregated_output === "string" ? item.aggregated_output : "";
     // Only completed command records are classified. Quoted instructions in prompts are ignored.
-    const commands = shellCommands(command).map(item => ({ ...item, words: launchedCommand(item.words) }));
+    const commands = parsed.map(item => ({ ...item, words: launchedCommand(item.words) }));
     const isTest = (words: string[]): boolean => (words[0] === "pytest")
       || (["go", "bun", "npm"].includes(words[0] ?? "") && words[1] === "test")
       || (words[0] === "shadowtree" && (words[1] === "test" || words[1] === "check"));
