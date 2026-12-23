@@ -56,14 +56,19 @@ async function imageId(docker: string, reference: string, signal?: AbortSignal):
 }
 
 /** Keep live evidence on the host while the rest of HOME uses Docker's private COW layer. */
-export async function runtimeHomeMounts(home: string, profile?: string): Promise<string[]> {
+export async function runtimeHomeMounts(
+  home: string,
+  profile?: string,
+  options?: { mountConfig?: boolean },
+): Promise<string[]> {
   const codex = join(home, ".codex");
   const paths = ["sessions", "archived_sessions", "log"];
   for (const path of paths) await mkdir(join(codex, path), { recursive: true, mode: 0o700 });
-  const profileFile = profile ? `${profile}${CONFIG_PROFILE_SUFFIX}` : undefined;
+  const profileFile = profile && !options?.mountConfig ? `${profile}${CONFIG_PROFILE_SUFFIX}` : undefined;
   return ["-e", "CODEX_SQLITE_HOME=/runtime-state/codex", "-v", `${codex}:/runtime-state/codex`,
     ...paths.flatMap(path => ["-v", `${join(codex, path)}:/home/ubuntu/.codex/${path}`]),
     "-v", `${join(codex, "auth.json")}:/home/ubuntu/.codex/auth.json`,
+    ...(options?.mountConfig ? ["-v", `${join(codex, "config.toml")}:/home/ubuntu/.codex/config.toml:ro`] : []),
     ...(profileFile ? ["-v", `${join(codex, profileFile)}:/home/ubuntu/.codex/${profileFile}:ro`] : [])];
 }
 

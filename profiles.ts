@@ -147,6 +147,40 @@ export async function resolveCodexProfile(codexHome: string, profile: string): P
   };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function mergeTomlTables(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    const existing = merged[key];
+    merged[key] = isPlainObject(existing) && isPlainObject(value)
+      ? mergeTomlTables(existing, value)
+      : value;
+  }
+  return merged;
+}
+
+/**
+ * Materialize a Mekugi-style `<name>.config.toml` profile onto a base Codex
+ * `config.toml` so stock Codex can use the profile's provider and settings
+ * without requiring a `[profiles.<name>]` section.
+ */
+export function materializeProfileConfig(
+  baseToml: string | undefined,
+  profileToml: string,
+  extra?: Record<string, unknown>,
+): string {
+  const base = baseToml?.trim() ? Bun.TOML.parse(baseToml) as Record<string, unknown> : {};
+  const profile = Bun.TOML.parse(profileToml) as Record<string, unknown>;
+  let merged = mergeTomlTables(base, profile);
+  if (extra) merged = mergeTomlTables(merged, extra);
+  const rendered = Bun.TOML.stringify(merged);
+  if (rendered === undefined) throw new Error("cannot serialize materialized profile configuration");
+  return rendered;
+}
+
 export function profileEndpointInfo(baseUrl: string | undefined): ProfileEndpoint | undefined {
   if (!baseUrl) return undefined;
   let parsed: URL;

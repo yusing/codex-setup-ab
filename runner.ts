@@ -1,5 +1,5 @@
 import { armRuntime, parallelWorkTask } from "./arm-settings";
-import { CONFIG_PROFILE_SUFFIX, resolveCodexProfile } from "./profiles";
+import { CONFIG_PROFILE_SUFFIX, materializeProfileConfig, resolveCodexProfile } from "./profiles";
 import { applySkillSelection } from "./setup-skills";
 import { armNames } from "./types";
 import { dependencyImage, ensureDependencyImage, generatedDependencyDirectories, discardDownloadedCatalog, TASK_PATH } from "./dependencies";
@@ -145,9 +145,23 @@ async function setupArm(runDir: string, state: RunState, arm: ArmName, authFile:
   const armProfile = state.arm_settings?.[arm]?.profile ?? state.execution.profile;
   if (armProfile) {
     const resolvedProfile = await resolveCodexProfile(dirname(resolve(authFile)), armProfile);
-    const destProfile = join(home, ".codex", `${armProfile}${CONFIG_PROFILE_SUFFIX}`);
-    await copyFile(resolvedProfile.path, destProfile);
-    await chmod(destProfile, 0o600);
+    if (usesMekugi(state, arm)) {
+      const destProfile = join(home, ".codex", `${armProfile}${CONFIG_PROFILE_SUFFIX}`);
+      await copyFile(resolvedProfile.path, destProfile);
+      await chmod(destProfile, 0o600);
+    } else {
+      const baseConfigPath = join(template, ".codex/config.toml");
+      const baseToml = await Bun.file(baseConfigPath).exists() ? await readFile(baseConfigPath, "utf8") : undefined;
+      const profileToml = await readFile(resolvedProfile.path, "utf8");
+      const merged = materializeProfileConfig(
+        baseToml,
+        profileToml,
+        cow ? { sqlite_home: "/runtime-state/codex", log_dir: "/runtime-state/codex/log" } : undefined,
+      );
+      const destConfig = join(home, ".codex/config.toml");
+      await writeFile(destConfig, merged, { mode: 0o600 });
+      await chmod(destConfig, 0o600);
+    }
   }
   await chmod(home, 0o700);
   await chmod(join(home, ".codex"), 0o700);
@@ -339,7 +353,7 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
           createArgs: [setupImage, "sh", "-c", [
             ...nativeRuntime.map(file => `echo '${file.sha256}  ${MEKUGI_RUNTIME_DIRECTORY}/${file.name}' | sha256sum --check --strict`),
             `${MEKUGI_RUNTIME_DIRECTORY}/mekugi-app-server --version`,
-            `${MEKUGI_RUNTIME_DIRECTORY}/bwrap --version`,
+            ...(nativeRuntime.some(file => file.name === "bwrap") ? [`${MEKUGI_RUNTIME_DIRECTORY}/bwrap --version`] : []),
             `CODEX_CODE_MODE_HOST=${MEKUGI_RUNTIME_DIRECTORY}/codex-code-mode-host node -e "$1"`,
           ].join(" && "), "mekugi-runtime", TOOLHOST_SMOKE_SCRIPT],
         });
@@ -408,7 +422,7 @@ async function prewarm(docker: string, runDir: string, state: RunState, arm: Arm
     : ["sh", "-lc", command];
   const result = await runOwnedContainer({ docker, name, signal, snapshotImage: cow ? `codex-ab-home-changes:${crypto.randomUUID()}` : undefined,
     onSnapshot: image_id => { if (cow) cow.image_id = image_id; }, createArgs: [...containerArgs(state),
-    "-v", `${repo}:/workspace`, ...(cow ? await runtimeHomeMounts(home, state.arm_settings?.[arm]?.profile ?? state.execution.profile) : ["-v", `${home}:/home/ubuntu`]),
+    "-v", `${repo}:/workspace`, ...(cow ? await runtimeHomeMounts(home, state.arm_settings?.[arm]?.profile ?? state.execution.profile, { mountConfig: !usesMekugi(state, arm) && Boolean(state.arm_settings?.[arm]?.profile ?? state.execution.profile) }) : ["-v", `${home}:/home/ubuntu`]),
     "--network", "none",
     cow?.image_id ?? imageRef(state), ...warm] });
   if (cow && result.snapshotImageId) cow.image_id = result.snapshotImageId;
@@ -476,7 +490,7 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
   const profile = state.execution.profile;
   const codexLauncher = mekugiArm
     ? [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/mekugi" : "mekugi", ...mekugiFlags, ...exportArgs, ...(profile ? ["-p", profile] : ["codex"])]
-    : [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/codex" : "codex", ...(profile ? ["-p", profile] : [])];
+    : [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/codex" : "codex"];
   const mekugiLauncher = exportArgs.length ? ["sh", "-c", MEKUGI_METRICS_WRAPPER, "mekugi-metrics", ...codexLauncher] : codexLauncher;
   const launcher = usesMise(state, arm) ? ["mise", "exec", "--", ...((state.comparison === "setup-commits" || state.comparison === "custom") ? ["sh", "-c", PINNED_LAUNCHER_ENV, "pinned-launcher"] : []), ...mekugiLauncher] : mekugiLauncher;
   await writeFile(join(output, "task.md"), task);
@@ -541,7 +555,7 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
       try {
         const execution = await runOwnedContainer({ docker, name, signal: armController.signal, snapshotImage: homeImage ? `codex-ab-home-changes:${crypto.randomUUID()}` : undefined,
           onSnapshot: image_id => { homeImage = image_id; }, stdin: task, stdoutFile: stdoutPath, stderrFile: stderrPath, timeoutMs: attempt === 1 ? state.timeout_seconds * 1000 : remainingTimeoutMs, createArgs: [...containerArgs(state), "--network", internalNetwork ?? providerNetwork, ...(egressProxy ? egressProxy.envArgs : []), "--workdir", "/workspace", "-i", "-e", `PATH=${TASK_PATH}`,
-          "-v", `${repository}:/workspace`, ...(homeImage ? await runtimeHomeMounts(home, profile) : ["-v", `${home}:/home/ubuntu`]), ...await currentSetupMounts(runDir, state, arm, home), ...exportMount, ...debugStorage,
+          "-v", `${repository}:/workspace`, ...(homeImage ? await runtimeHomeMounts(home, profile, { mountConfig: !mekugiArm && Boolean(profile) }) : ["-v", `${home}:/home/ubuntu`]), ...await currentSetupMounts(runDir, state, arm, home), ...exportMount, ...debugStorage,
           ...(protectedArm ? protectedArgs(runDir, state, runtime) : []),
           homeImage ?? imageRef(state), ...launcher, ...executionArgs] });
         result = execution;

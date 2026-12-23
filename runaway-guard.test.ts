@@ -324,7 +324,7 @@ describe("Dockerfile pinned Codex installation", () => {
   test("pins CODEX_RELEASE and verifies installer SHA-256 and installed version", async () => {
     const dockerfile = await readFile(join(import.meta.dir, "Dockerfile"), "utf8");
     expect(dockerfile).not.toContain("https://chatgpt.com/codex/install.sh");
-    expect(dockerfile).toContain("ARG CODEX_RELEASE=0.177.1");
+    expect(dockerfile).toContain("ARG CODEX_RELEASE=0.178.0");
     expect(dockerfile).toContain("ARG CODEX_INSTALL_SCRIPT_SHA256=a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d");
     expect(dockerfile).toContain("https://github.com/openai/codex/releases/download/rust-v${CODEX_RELEASE}/install.sh");
     expect(dockerfile).toContain('echo "${CODEX_INSTALL_SCRIPT_SHA256}  /tmp/codex-install.sh" | sha256sum --check --strict');

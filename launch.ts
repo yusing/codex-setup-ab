@@ -5,6 +5,7 @@ import { readState, writeState } from "./state";
 import { compositionKeys, parseArmConfigurations } from "./arms";
 import { CODEX_MODELS, DEFAULT_CODEX_MODEL, REASONING_EFFORTS } from "./types";
 import { isValidProfileName } from "./profiles";
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -58,7 +59,7 @@ export function launchDefaults(): CliOptions {
     "current-home": homedir(), image: process.env.CODEX_AB_IMAGE ?? "",
     "docker-bin": process.env.CODEX_AB_DOCKER_BIN ?? "docker",
     "mekugi-source": mekugiSource(),
-    "mekugi-bin": process.env.CODEX_AB_MEKUGI_BIN ?? join(homedir(), "go/bin/mekugi"),
+    "mekugi-bin": process.env.CODEX_AB_MEKUGI_BIN ?? (existsSync(join(homedir(), ".local/bin/mekugi")) ? join(homedir(), ".local/bin/mekugi") : join(homedir(), "go/bin/mekugi")),
     "auth-file": process.env.CODEX_AB_AUTH_FILE ?? join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "auth.json"),
   };
 }

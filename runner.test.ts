@@ -444,7 +444,15 @@ test("preparation pins every native artifact and rejects incomplete installation
     outputParent: root, currentHome: runtimeHome, image: "fixture-image", cpus: "2", memory: "4g", timeoutSeconds: 30,
     currentLauncher: "mekugi" as const };
   await rm(join(runtimeHome, "go/bin/bwrap"));
+  const withoutBwrapRun = await prepare(options);
+  const withoutBwrapState = await readState(withoutBwrapRun);
+  expect(withoutBwrapState.runtime_tools.mekugi_runtime?.map(file => file.name)).toEqual([
+    "mekugi", "mekugi-app-server", "codex-code-mode-host", "mekugi-models.json",
+  ]);
+  await verifyPreparedInputs(withoutBwrapRun, withoutBwrapState);
+  await rm(join(runtimeHome, "go/bin/mekugi-app-server"));
   await expect(prepare(options)).rejects.toThrow("ENOENT");
+  await cp(join(home, "go/bin/mekugi-app-server"), join(runtimeHome, "go/bin/mekugi-app-server"));
   await cp(join(home, "go/bin/bwrap"), join(runtimeHome, "go/bin/bwrap"));
   const run = await prepare(options);
   const state = await readState(run);

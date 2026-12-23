@@ -765,8 +765,11 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const miseStat = await stat(miseBinary);
   if (!miseStat.isFile() || (miseStat.mode & 0o111) === 0) throw new Error(`current setup manager is not executable: ${miseBinary}`);
   const miseSha256 = await sha256(miseBinary);
+  const defaultMekugiBinary = await exists(join(runtimeHome, ".local/bin/mekugi"))
+    ? join(runtimeHome, ".local/bin/mekugi")
+    : join(runtimeHome, "go/bin/mekugi");
   const mekugiBinary = needsMekugi
-    ? await realpath(options.mekugiBinary ?? join(runtimeHome, "go/bin/mekugi"))
+    ? await realpath(options.mekugiBinary ?? defaultMekugiBinary)
     : undefined;
   const mekugiStat = mekugiBinary ? await stat(mekugiBinary) : undefined;
   if (mekugiStat && (!mekugiStat.isFile() || (mekugiStat.mode & 0o111) === 0)) throw new Error(`Mekugi launcher is not executable: ${mekugiBinary}`);
@@ -855,7 +858,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   // A captured Go build still uses the already-installed native runtime. Do not
   // compile Rust or confuse its companion with the standalone Codex tool host.
   const mekugiRuntime = mekugiBinary ? await snapshotMekugiRuntime(runDir, mekugiBinary,
-    build ? dirname(await realpath(join(runtimeHome, "go/bin/mekugi"))) : dirname(mekugiBinary), mekugiExec) : undefined;
+    build ? dirname(await realpath(defaultMekugiBinary)) : dirname(mekugiBinary), mekugiExec) : undefined;
   if (mekugiRuntime && (mekugiRuntime.find(file => file.name === "mekugi")!.sha256 !== mekugiSha256
       || mekugiRuntime.find(file => file.name === "mekugi-exec")?.sha256 !== mekugiExecSha256)) {
     throw new Error("Mekugi changed during preparation");

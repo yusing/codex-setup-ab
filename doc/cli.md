@@ -25,7 +25,7 @@ You do not need Codex installed on the
 host.
 
 The Ubuntu 26.04 image installs standalone Codex and its matching Code Mode companion
-from the pinned GitHub release installer (`CODEX_RELEASE=0.177.1` and verified
+from the pinned GitHub release installer (`CODEX_RELEASE=0.178.0` and verified
 `CODEX_INSTALL_SCRIPT_SHA256` build args in `Dockerfile`) at image build time. The base
 includes Node, Bun, Python, and Ubuntu Git (with
 `--no-lazy-fetch`, local clones, and HTTPS). The full target adds Go, compilers,

@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import { armRuntime } from "./arm-settings";
 import { buildNetworkPolicy } from "./egress-proxy";
 import { launchConfiguration } from "./launch";
-import { listCodexProfiles, profileEndpointInfo, resolveCodexProfile } from "./profiles";
+import { listCodexProfiles, materializeProfileConfig, profileEndpointInfo, resolveCodexProfile } from "./profiles";
 import { runtimeHomeMounts } from "./runtime-home";
 import { serveWorkbench } from "./web-server";
 import type { RunState } from "./types";
@@ -112,8 +112,23 @@ test("buildNetworkPolicy and runtimeHomeMounts wire custom profile ports and rea
     await mkdir(join(home, ".codex"), { recursive: true });
     const mounts = await runtimeHomeMounts(home, "kiro");
     expect(mounts).toContain(`${join(home, ".codex/kiro.config.toml")}:/home/ubuntu/.codex/kiro.config.toml:ro`);
+    const stockMounts = await runtimeHomeMounts(home, "kiro", { mountConfig: true });
+    expect(stockMounts).toContain(`${join(home, ".codex/config.toml")}:/home/ubuntu/.codex/config.toml:ro`);
+    expect(stockMounts.some(item => item.includes("kiro.config.toml"))).toBe(false);
     const plainMounts = await runtimeHomeMounts(home);
     expect(plainMounts.some(item => item.includes(".config.toml"))).toBe(false);
+
+    const materialized = materializeProfileConfig(
+      'model = "gpt-6-astra"\nfeatures.plugins = false\n\n[projects."/workspace"]\ntrust_level = "trusted"\n',
+      'model_provider = "gemini-web"\nmodel = "gemini-4-neon-task"\n\n[model_providers.gemini-web]\nbase_url = "http://100.65.62.74:8007/v1"\n',
+      { sqlite_home: "/runtime-state/codex", log_dir: "/runtime-state/codex/log" },
+    );
+    const parsed = Bun.TOML.parse(materialized) as Record<string, any>;
+    expect(parsed.model_provider).toBe("gemini-web");
+    expect(parsed.features.plugins).toBe(false);
+    expect(parsed.projects["/workspace"].trust_level).toBe("trusted");
+    expect(parsed.model_providers["gemini-web"].base_url).toBe("http://100.65.62.74:8007/v1");
+    expect(parsed.sqlite_home).toBe("/runtime-state/codex");
   } finally {
     await rm(home, { recursive: true, force: true });
   }

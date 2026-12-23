@@ -5,9 +5,13 @@ import { sha256 } from "./state";
 // Keep the fork's companions together, separate from the stock Codex tool host.
 export const MEKUGI_RUNTIME_DIRECTORY = "/usr/local/libexec/mekugi";
 export const MEKUGI_RUNTIME_FILES = [
+  "mekugi", "mekugi-app-server", "codex-code-mode-host", "mekugi-models.json",
+] as const;
+const OPTIONAL_RUNTIME_FILES = ["bwrap"] as const;
+const CANDIDATE_RUNTIME_FILES = [
   "mekugi", "mekugi-app-server", "codex-code-mode-host", "bwrap", "mekugi-models.json",
 ] as const;
-const LEGACY_RUNTIME_FILES = ["mekugi", "mekugi-exec", ...MEKUGI_RUNTIME_FILES.slice(1)] as const;
+const LEGACY_RUNTIME_FILES = ["mekugi", "mekugi-exec", ...CANDIDATE_RUNTIME_FILES.slice(1)] as const;
 export interface MekugiRuntimeFile {
   name: typeof LEGACY_RUNTIME_FILES[number];
   source: string;
@@ -20,9 +24,17 @@ export async function snapshotMekugiRuntime(
 ): Promise<MekugiRuntimeFile[]> {
   const files: MekugiRuntimeFile[] = [];
   await mkdir(join(runDir, "snapshots/runtime"), { recursive: true });
-  for (const name of legacyExec ? LEGACY_RUNTIME_FILES : MEKUGI_RUNTIME_FILES) {
+  for (const name of legacyExec ? LEGACY_RUNTIME_FILES : CANDIDATE_RUNTIME_FILES) {
     const path = name === "mekugi" ? launcher : name === "mekugi-exec" ? legacyExec! : join(nativeDirectory, name);
-    const info = await stat(path);
+    let info;
+    try {
+      info = await stat(path);
+    } catch (error) {
+      if ((OPTIONAL_RUNTIME_FILES as readonly string[]).includes(name) && (error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
+      throw error;
+    }
     if (!info.isFile() || (name !== "mekugi-models.json" && (info.mode & 0o111) === 0)) {
       throw new Error(`Mekugi runtime artifact is not ${name === "mekugi-models.json" ? "a file" : "executable"}: ${path}`);
     }
@@ -37,7 +49,11 @@ export async function snapshotMekugiRuntime(
 }
 
 export async function verifyMekugiRuntime(runDir: string, files: MekugiRuntimeFile[]): Promise<void> {
-  const required = files.some(file => file.name === "mekugi-exec") ? LEGACY_RUNTIME_FILES : MEKUGI_RUNTIME_FILES;
+  const required: readonly string[] = [
+    ...MEKUGI_RUNTIME_FILES,
+    ...(files.some(file => file.name === "mekugi-exec") ? ["mekugi-exec"] : []),
+    ...(files.some(file => file.name === "bwrap") ? ["bwrap"] : []),
+  ];
   if (files.length !== required.length || required.some(name => files.filter(file => file.name === name).length !== 1)) {
     throw new Error("Mekugi runtime inventory is incomplete");
   }

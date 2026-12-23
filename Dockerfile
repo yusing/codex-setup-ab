@@ -24,7 +24,7 @@ COPY --from=node-toolchain /usr/local/bin/node /usr/local/bin/node
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
 
 # Keep the official standalone package pinned and outside the benchmark's mounted homes.
-ARG CODEX_RELEASE=0.177.1
+ARG CODEX_RELEASE=0.178.0
 ARG CODEX_INSTALL_SCRIPT_SHA256=a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d
 RUN curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${CODEX_RELEASE}/install.sh" -o /tmp/codex-install.sh \
     && echo "${CODEX_INSTALL_SCRIPT_SHA256}  /tmp/codex-install.sh" | sha256sum --check --strict \
