@@ -20,7 +20,9 @@ import { MEKUGI_EXPORT_SCRIPTS, MEKUGI_ISOLATION_SCRIPTS } from "./support/mekug
 import { sha256, writeState } from "./state";
 import { DEFAULT_PIDS_LIMIT, MIN_PIDS_LIMIT, type RunState, type BenchmarkProfile, type CodexLauncher, type ReasoningEffort, type JudgeReport, type RunawayGuardConfig, type NetworkPolicyMode } from "./types";
 import { normalizeRunawayGuardConfig } from "./runaway-guard";
+import { homedir } from "node:os";
 import { buildNetworkPolicy } from "./egress-proxy";
+import { isValidProfileName, profileEndpointInfo, resolveCodexProfile } from "./profiles";
 
 export interface PrepareOptions {
   armSettings?: Record<string, import("./types").ArmSettings>;
@@ -36,6 +38,8 @@ export interface PrepareOptions {
   mekugiSource?: string;
   mekugiFlags?: string[];
   profile?: BenchmarkProfile;
+  codexProfile?: string;
+  codexHome?: string;
   reasoningEffort?: ReasoningEffort;
   parallelWork?: boolean;
   source: string;
@@ -721,10 +725,42 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const reasoningEffort = options.reasoningEffort ?? (grokComparison ? "high" : "medium");
   if (!["mekugi", "godoxy-icons", "skills-mgr-bundle", "task"].includes(profile)) throw new Error("unknown benchmark profile");
   if (!["codex", "mekugi", "grok"].includes(currentLauncher)) throw new Error("current launcher must be codex, mekugi, or grok");
+  if (options.codexProfile !== undefined) {
+    if (!isValidProfileName(options.codexProfile)) throw new Error("Codex profile name must contain only letters, digits, underscores, or hyphens");
+    if (grokComparison) throw new Error("codex-mekugi-grok does not accept a Codex profile");
+  }
+  const referencedProfiles = [...new Set([
+    options.codexProfile,
+    ...Object.values(options.armSettings ?? {}).map(setting => setting?.profile),
+  ].filter((value): value is string => Boolean(value)))];
+  const profileAllowedHosts: string[] = [];
+  const profileHttpPorts: number[] = [];
+  const profileConnectPorts: number[] = [];
+  if (referencedProfiles.length && options.networkPolicy !== "online-unrestricted") {
+    const codexHome = options.codexHome ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
+    for (const profileName of referencedProfiles) {
+      try {
+        const resolved = await resolveCodexProfile(codexHome, profileName);
+        const endpoint = profileEndpointInfo(resolved.summary.baseUrl);
+        if (endpoint) {
+          profileAllowedHosts.push(endpoint.host);
+          if (endpoint.protocol === "http:") profileHttpPorts.push(endpoint.port);
+          else profileConnectPorts.push(endpoint.port);
+        }
+      } catch {
+        // Profile file presence is enforced on run/check; prepare may run with synthetic inputs.
+      }
+    }
+  }
+  const extraAllowedHosts = options.networkPolicy === "online-unrestricted"
+    ? options.egressAllowlist
+    : [...(options.egressAllowlist ?? []), ...profileAllowedHosts];
   const networkPolicy = buildNetworkPolicy({
     mode: options.networkPolicy,
     comparison,
-    extraAllowedHosts: options.egressAllowlist,
+    extraAllowedHosts: extraAllowedHosts?.length ? extraAllowedHosts : undefined,
+    extraHttpPorts: profileHttpPorts.length ? profileHttpPorts : undefined,
+    extraConnectPorts: profileConnectPorts.length ? profileConnectPorts : undefined,
   });
   const needsMekugi = currentLauncher === "mekugi" || grokComparison;
   if (options.mekugiBinary && !needsMekugi) throw new Error("--mekugi-bin requires a Mekugi launcher treatment");
@@ -787,7 +823,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const grokSha256 = grokBinary ? await sha256(grokBinary) : undefined;
   const grokVersion = grokBinary ? (await checked([grokBinary, "--version"])).stdout.trim() : undefined;
   if (grokBinary && !/^grok \d+\.\d+\.\d+/.test(grokVersion ?? "")) throw new Error(`unexpected Grok version: ${grokVersion}`);
-  if (options.model && !CODEX_MODELS.some(item => item.id === options.model) && !(grokComparison && options.model === "grok:grok-4.7")) throw new Error("unsupported benchmark model");
+  if (options.model && !options.codexProfile && !CODEX_MODELS.some(item => item.id === options.model) && !(grokComparison && options.model === "grok:grok-4.7")) throw new Error("unsupported benchmark model");
   const model: BenchmarkModel = grokComparison ? "grok:grok-4.7" : options.model ?? DEFAULT_CODEX_MODEL;
   if (options.model && grokComparison && options.model !== model) throw new Error(`${comparison} uses ${model}`);
   if (!(await exists(join(source, ".git")))) throw new Error(`source is not a Git worktree: ${source}`);
@@ -1011,7 +1047,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
     criteria: preparedCriteria ? { path: "evaluator/criteria.json", sha256: await sha256(join(runDir, "evaluator/criteria.json")), contract: preparedCriteria } : undefined,
     image: options.image,
     image_id: imageCodex.imageId,
-    execution: { model, reasoning_effort: reasoningEffort, service_tier: serviceTier, current_launcher: currentLauncher },
+    execution: { model, reasoning_effort: reasoningEffort, service_tier: serviceTier, current_launcher: currentLauncher, ...(options.codexProfile ? { profile: options.codexProfile } : {}) },
     resource_limits: { cpus: options.cpus, memory: options.memory, pids_limit: pidsLimit },
     timeout_seconds: options.timeoutSeconds,
     ...(runawayGuard ? { runaway_guard: runawayGuard } : {}),

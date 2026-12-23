@@ -1,7 +1,8 @@
 import { CODEX_MODELS, MIN_PIDS_LIMIT, REASONING_EFFORTS, type ArmSettings, type RunState } from "./types";
 import { validateMekugiFlags, usesMekugi } from "./mekugi";
+import { isValidProfileName } from "./profiles";
 
-const fields = new Set(["model", "reasoning_effort", "cpus", "memory", "pids_limit", "timeout_seconds", "auto_compact_limit", "parallel_work", "mekugi_flags", "skills"]);
+const fields = new Set(["profile", "model", "reasoning_effort", "cpus", "memory", "pids_limit", "timeout_seconds", "auto_compact_limit", "parallel_work", "mekugi_flags", "skills"]);
 
 export function parseArmSettings(
   value: unknown, keys: string[], origin?: "retained",
@@ -11,7 +12,8 @@ export function parseArmSettings(
     if (!keys.includes(arm) || !settings || typeof settings !== "object" || Array.isArray(settings)
       || Object.keys(settings).some(key => !fields.has(key))) throw new Error(`Invalid settings for arm ${arm}`);
     const s = settings as Record<string, unknown>;
-    if (s.model !== undefined && (typeof s.model !== "string" || ![...CODEX_MODELS.map(item => item.id), "grok:grok-4.7"].includes(s.model))) throw new Error(`Unsupported model for ${arm}`);
+    if (s.profile !== undefined && !isValidProfileName(s.profile)) throw new Error(`Invalid profile for ${arm}`);
+    if (s.model !== undefined && (typeof s.model !== "string" || !s.model.trim() || /[\0\r\n]/.test(s.model))) throw new Error(`Unsupported model for ${arm}`);
     if (s.reasoning_effort !== undefined && !REASONING_EFFORTS.some(value => value === s.reasoning_effort)) throw new Error(`Invalid reasoning effort for ${arm}`);
     if (s.cpus !== undefined && (typeof s.cpus !== "string" || !Number.isFinite(Number(s.cpus)) || Number(s.cpus) <= 0)) throw new Error(`Invalid CPU limit for ${arm}`);
     if (s.memory !== undefined && (typeof s.memory !== "string" || !/^[1-9]\d*(?:[bkmg])?$/i.test(s.memory))) throw new Error(`Invalid memory limit for ${arm}`);
@@ -32,15 +34,23 @@ export function validateArmSettings(
   const settings = parseArmSettings(
     state.arm_settings ?? {}, Object.keys(state.arms), origin,
   );
+  const knownModels = new Set<string>([...CODEX_MODELS.map(item => item.id), "grok:grok-4.7"]);
   for (const arm of Object.keys(state.arms)) {
     const value = settings[arm] ?? {};
+    const profile = value.profile ?? state.execution.profile;
+    if (profile && state.comparison === "codex-mekugi-grok") {
+      throw new Error(`Profile cannot be used with codex-mekugi-grok in ${arm}`);
+    }
+    if (value.model && !profile && !knownModels.has(value.model)) {
+      throw new Error(`Unsupported model for ${arm}`);
+    }
     const model = value.model ?? state.execution.model;
     const effort = value.reasoning_effort ?? state.execution.reasoning_effort;
     if (model === "gpt-6.3-astra" && (effort === "none" || effort === "minimal")) {
       throw new Error(model + " does not support " + effort + " reasoning in " + arm);
     }
     if (value.mekugi_flags?.length && !usesMekugi(state, arm)) throw new Error(`Mekugi flags require the Mekugi launcher in ${arm}`);
-    if (value.model && (state.comparison === "codex-mekugi-grok") !== (value.model === "grok:grok-4.7")) throw new Error(`Model does not match the launcher in ${arm}`);
+    if (value.model && !profile && (state.comparison === "codex-mekugi-grok") !== (value.model === "grok:grok-4.7")) throw new Error(`Model does not match the launcher in ${arm}`);
     if (state.comparison === "duplicate-output" && value.mekugi_flags?.some(flag => /^--deduplicate-output(?:=|$)/.test(flag))) throw new Error("The duplicate-output comparison owns its treatment flag");
   }
 }
@@ -50,7 +60,12 @@ export function armRuntime(state: RunState, arm: string): RunState {
   const s = state.arm_settings?.[arm];
   if (!s) return state;
   return { ...state,
-    execution: { ...state.execution, model: s.model ?? state.execution.model, reasoning_effort: s.reasoning_effort ?? state.execution.reasoning_effort },
+    execution: {
+      ...state.execution,
+      model: s.model ?? state.execution.model,
+      reasoning_effort: s.reasoning_effort ?? state.execution.reasoning_effort,
+      ...(s.profile !== undefined ? { profile: s.profile } : {}),
+    },
     resource_limits: {
       cpus: s.cpus ?? state.resource_limits.cpus,
       memory: s.memory ?? state.resource_limits.memory,

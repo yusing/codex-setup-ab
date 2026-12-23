@@ -1,4 +1,5 @@
 import { setupSkills } from "./setup-skills";
+import { listCodexProfiles, resolveCodexProfile } from "./profiles";
 import { activeMekugiFlags, usesMekugi } from "./mekugi";
 import { parseArmImports } from "./control";
 import { CODEX_MODELS, REASONING_EFFORTS } from "./types";
@@ -217,6 +218,7 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
     const arms = (state.selected_arms ?? []).filter(arm => armExecutionSucceeded(state.results?.[arm]));
     if (!arms.length) throw new Error("This run has no completed arms to import");
     const options: CliOptions = { preset: "custom", task: "custom", source: state.source.path,
+      ...(state.execution.profile ? { "codex-profile": state.execution.profile } : {}),
       model: state.execution.model, "reasoning-effort": state.execution.reasoning_effort,
       cpus: state.resource_limits.cpus, memory: state.resource_limits.memory,
       ...(state.resource_limits.pids_limit !== undefined ? { "pids-limit": String(state.resource_limits.pids_limit) } : {}),
@@ -310,7 +312,9 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
         for (const item of parsed.importArms ?? []) {
           const source = await readState(item.run_dir);
           if (!Object.hasOwn(source.arms, item.arm)) throw new Error("Unknown previous arm: " + item.arm);
+          const importedProfile = source.arm_settings?.[item.arm]?.profile ?? source.execution.profile;
           settings[item.target_arm] = { ...settings[item.target_arm],
+            ...(importedProfile ? { profile: importedProfile } : {}),
             model: source.arm_settings?.[item.arm]?.model ?? source.execution.model };
         }
         options["arm-settings"] = JSON.stringify(settings);
@@ -336,6 +340,11 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
       if (!config.prepareOnly) {
         await required(config.auth, "Codex authentication file");
         if (config.prepare.comparison === "codex-mekugi-grok") await required(config.grokAuth, "Grok authentication file");
+        const profiles = [...new Set([
+          config.prepare.codexProfile,
+          ...Object.values(config.prepare.armSettings ?? {}).map(setting => setting?.profile),
+        ].filter((value): value is string => Boolean(value)))];
+        for (const profile of profiles) await resolveCodexProfile(dirname(resolve(config.auth)), profile);
       }
       if (sourceExists) {
         const probe = await exec(["git", "-C", config.prepare.source, "rev-parse", "--git-dir"], { timeoutMs: 5000 });
@@ -643,7 +652,7 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
         if (req.method === "GET" && url.pathname === "/favicon.ico") return new Response(Bun.file(favicon), { headers: { "Content-Type": "image/vnd.microsoft.icon" } });
         if (req.method === "GET" && url.pathname === "/fonts/ibm-plex-sans-latin.woff2") return new Response(Bun.file(interfaceFont), { headers: { "Content-Type": "font/woff2" } });
         if (req.method === "GET" && url.pathname === "/fonts/OFL.txt") return new Response(fontLicense, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
-        if (req.method === "GET" && url.pathname === "/api/config") return json({ token, defaults, models: CODEX_MODELS, reasoningEfforts: REASONING_EFFORTS, comparisons: COMPARISONS, tasks: taskCatalog(), commands: COMMAND_OPTIONS, actions: ACTIONS, paidCommands: [...PAID] });
+        if (req.method === "GET" && url.pathname === "/api/config") return json({ token, defaults, profiles: await listCodexProfiles(dirname(resolve(String(defaults["auth-file"])))), models: CODEX_MODELS, reasoningEfforts: REASONING_EFFORTS, comparisons: COMPARISONS, tasks: taskCatalog(), commands: COMMAND_OPTIONS, actions: ACTIONS, paidCommands: [...PAID] });
         if (req.method === "GET" && url.pathname === "/api/entries") return json(entryList());
         if (req.method === "GET" && url.pathname === "/api/events") {
           const id = url.searchParams.get("entry");
@@ -671,6 +680,10 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
           if (url.pathname === "/api/setup-skills") {
             if (typeof body.directory !== "string" || !body.directory.trim() || (body.revision !== undefined && typeof body.revision !== "string")) throw new Error("Choose a setup home and optional revision");
             return json({ skills: await setupSkills(body.directory, body.revision as string | undefined) });
+          }
+          if (url.pathname === "/api/profiles") {
+            const authFile = typeof body.authFile === "string" && body.authFile.trim() ? body.authFile.trim() : String(defaults["auth-file"]);
+            return json({ profiles: await listCodexProfiles(dirname(resolve(authFile))) });
           }
           if (url.pathname === "/api/check") return json(await validate(body, false));
           if (url.pathname === "/api/comparison-draft") {

@@ -66,6 +66,7 @@ Import options (launch or run):
 
 Prepare options:
   --profile NAME        mekugi (default), godoxy-icons, skills-mgr-bundle, or task
+  -p, --codex-profile N Codex/Mekugi provider profile (<name>.config.toml)
   --model NAME          Codex comparisons: ${CODEX_MODELS.map(({ id }) => id === DEFAULT_CODEX_MODEL ? `${id} (default)` : id).join(", ")}
   --parallel-work       ask both agents to delegate independent work in parallel
   --reasoning-effort N   ${REASONING_EFFORTS.join(", ")}
@@ -128,16 +129,26 @@ function options(command: string, args: string[]): Record<string, string | boole
   const parsed: Record<string, string | boolean> = {};
   for (let i = 0; i < args.length; i++) {
     const item = args[i];
-    if (!item.startsWith("--")) throw new Error(`unexpected argument: ${item}`);
-    const separator = item.indexOf("=");
-    const key = item.slice(2, separator < 0 ? undefined : separator);
+    let key: string;
+    let separator: number;
+    let inlineValue: string | undefined;
+    if (item === "-p" || item.startsWith("-p=")) {
+      key = "codex-profile";
+      separator = item.indexOf("=");
+      inlineValue = separator >= 0 ? item.slice(separator + 1) : undefined;
+    } else {
+      if (!item.startsWith("--")) throw new Error(`unexpected argument: ${item}`);
+      separator = item.indexOf("=");
+      key = item.slice(2, separator < 0 ? undefined : separator);
+      inlineValue = separator >= 0 ? item.slice(separator + 1) : undefined;
+    }
     if (!COMMAND_OPTIONS[command].includes(key)) throw new Error(`unknown option for ${command}: ${item}`);
     if (Object.hasOwn(parsed, key)) throw new Error(`duplicate option: ${item}`);
     if (BOOLEAN_FLAGS.has(key)) {
       if (separator >= 0) throw new Error(`${item} does not accept a value`);
       parsed[key] = true; continue;
     }
-    const value = separator >= 0 ? item.slice(separator + 1) : args[++i];
+    const value = separator >= 0 ? inlineValue : args[++i];
     if (!value || value.startsWith("--")) throw new Error(`${item} requires a value`);
     parsed[key] = value;
   }
@@ -208,6 +219,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const runawayGuard = parseRunawayGuardOptions(o);
     const runDir = await prepare({
       profile: string(o, "profile", o.criteria ? "task" : "mekugi") as import("./types").BenchmarkProfile,
+      codexProfile: o["codex-profile"] as string | undefined,
       model: o.model as import("./types").BenchmarkModel | undefined,
       parallelWork: o["parallel-work"] === true,
       reasoningEffort: string(o, "reasoning-effort", o.comparison === "codex-mekugi-grok" ? "high" : "medium") as import("./types").ReasoningEffort,

@@ -15,7 +15,7 @@ export const CODEX_MODELS = [
   { id: "gpt-6.2-sol", title: "GPT-6.2 Sol" },
   { id: "gpt-6.3-astra", title: "GPT-6.3 Astra" },
 ] as const;
-export type BenchmarkModel = typeof CODEX_MODELS[number]["id"] | "grok:grok-4.7";
+export type BenchmarkModel = typeof CODEX_MODELS[number]["id"] | "grok:grok-4.7" | (string & {});
 
 export type ArmOrder = "concurrent" | "stock-first" | "current-first";
 export type NetworkPolicyMode = "closed-book" | "online-unrestricted";
@@ -26,6 +26,8 @@ export type NetworkPolicy =
       candidate: "provider-allowlist-proxy";
       closed_book: true;
       allowed_hosts: string[];
+      allowed_http_ports?: number[];
+      allowed_connect_ports?: number[];
       arm_connectivity: "separate-docker-networks";
       evaluator: "offline";
       judge: "provider-network-source-reader";
@@ -63,6 +65,7 @@ export interface RunawayGuardTrigger {
 }
 export interface ArmConfiguration { launcher: "codex" | "mekugi"; setup_commit: string }
 export interface ArmSettings {
+  profile?: string;
   model?: BenchmarkModel;
   reasoning_effort?: ReasoningEffort;
   cpus?: string;
@@ -179,7 +182,7 @@ export interface RunState {
     source_run_id: string; source_arm: ArmName; bundle_sha256: string; label: string;
     directory: string; evidence_arm: ArmName; files: Array<{ path: string; sha256: string }>;
   }>;
-  execution: { model: BenchmarkModel | "gpt-6-sol"; reasoning_effort: ReasoningEffort; service_tier: string; current_launcher?: CodexLauncher };
+  execution: { model: BenchmarkModel | "gpt-6-sol"; reasoning_effort: ReasoningEffort; service_tier: string; current_launcher?: CodexLauncher; profile?: string };
   resource_limits: ResourceLimits;
   timeout_seconds: number;
   runaway_guard?: RunawayGuardConfig;

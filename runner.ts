@@ -1,4 +1,5 @@
 import { armRuntime, parallelWorkTask } from "./arm-settings";
+import { CONFIG_PROFILE_SUFFIX, resolveCodexProfile } from "./profiles";
 import { applySkillSelection } from "./setup-skills";
 import { armNames } from "./types";
 import { dependencyImage, ensureDependencyImage, generatedDependencyDirectories, discardDownloadedCatalog, TASK_PATH } from "./dependencies";
@@ -141,6 +142,13 @@ async function setupArm(runDir: string, state: RunState, arm: ArmName, authFile:
   await mkdir(join(home, ".codex"), { recursive: true, mode: 0o700 });
   if (cow && await Bun.file(join(template, ".codex/config.toml")).exists()) await copyFile(join(template, ".codex/config.toml"), join(home, ".codex/config.toml"));
   await copyFile(authFile, join(home, ".codex/auth.json"));
+  const armProfile = state.arm_settings?.[arm]?.profile ?? state.execution.profile;
+  if (armProfile) {
+    const resolvedProfile = await resolveCodexProfile(dirname(resolve(authFile)), armProfile);
+    const destProfile = join(home, ".codex", `${armProfile}${CONFIG_PROFILE_SUFFIX}`);
+    await copyFile(resolvedProfile.path, destProfile);
+    await chmod(destProfile, 0o600);
+  }
   await chmod(home, 0o700);
   await chmod(join(home, ".codex"), 0o700);
   await mkdir(join(home, "go/pkg"), { recursive: true });
@@ -424,7 +432,7 @@ async function prewarm(docker: string, runDir: string, state: RunState, arm: Arm
     : ["sh", "-lc", command];
   const result = await runOwnedContainer({ docker, name, signal, snapshotImage: cow ? `codex-ab-home-changes:${crypto.randomUUID()}` : undefined,
     onSnapshot: image_id => { if (cow) cow.image_id = image_id; }, createArgs: [...containerArgs(state),
-    "-v", `${repo}:/workspace`, ...(cow ? await runtimeHomeMounts(home) : ["-v", `${home}:/home/ubuntu`]),
+    "-v", `${repo}:/workspace`, ...(cow ? await runtimeHomeMounts(home, state.arm_settings?.[arm]?.profile ?? state.execution.profile) : ["-v", `${home}:/home/ubuntu`]),
     "--network", "none",
     cow?.image_id ?? imageRef(state), ...warm] });
   if (cow && result.snapshotImageId) cow.image_id = result.snapshotImageId;
@@ -493,7 +501,10 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
   const grokCommand = grokArm
     ? ["grok", "--prompt-file", "/control/task.md", "--cwd", "/workspace", "-m", "grok-4.7", "--reasoning-effort", state.execution.reasoning_effort, "--always-approve", "--sandbox", "off", "--output-format", "json", "--disable-web-search"]
     : undefined;
-  const codexLauncher = mekugiArm ? [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/mekugi" : "mekugi", ...mekugiFlags, ...exportArgs, ...(state.comparison === "codex-mekugi-grok" ? [] : ["codex"])] : [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/codex" : "codex"];
+  const profile = state.execution.profile;
+  const codexLauncher = mekugiArm
+    ? [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/mekugi" : "mekugi", ...mekugiFlags, ...exportArgs, ...(state.comparison === "codex-mekugi-grok" ? [] : profile ? ["-p", profile] : ["codex"])]
+    : [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/codex" : "codex", ...(profile ? ["-p", profile] : [])];
   const mekugiLauncher = exportArgs.length ? ["sh", "-c", MEKUGI_METRICS_WRAPPER, "mekugi-metrics", ...codexLauncher] : codexLauncher;
   const launcher = grokCommand ?? (usesMise(state, arm) ? ["mise", "exec", "--", ...((state.comparison === "setup-commits" || state.comparison === "custom") ? ["sh", "-c", PINNED_LAUNCHER_ENV, "pinned-launcher"] : []), ...mekugiLauncher] : mekugiLauncher);
   const grokPath = grokArm ? ["-e", `PATH=/home/ubuntu/.grok/bin:${TASK_PATH}`, "-e", "GROK_HOME=/home/ubuntu/.grok"] : ["-e", `PATH=${TASK_PATH}`];
@@ -535,6 +546,8 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
         providerNetwork,
         candidateInternalNetwork: internalNetwork,
         allowedHosts: closedBookPolicy.allowed_hosts,
+        allowedHttpPorts: closedBookPolicy.allowed_http_ports,
+        allowedConnectPorts: closedBookPolicy.allowed_connect_ports,
         auditDir: output,
         signal,
       });
@@ -559,7 +572,7 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
       try {
         const execution = await runOwnedContainer({ docker, name, signal: armController.signal, snapshotImage: homeImage ? `codex-ab-home-changes:${crypto.randomUUID()}` : undefined,
           onSnapshot: image_id => { homeImage = image_id; }, stdin: grokArm ? undefined : task, stdoutFile: stdoutPath, stderrFile: stderrPath, timeoutMs: attempt === 1 ? state.timeout_seconds * 1000 : remainingTimeoutMs, createArgs: [...containerArgs(state), "--network", internalNetwork ?? providerNetwork, ...(egressProxy ? egressProxy.envArgs : []), "--workdir", "/workspace", ...(grokArm ? [] : ["-i"]), ...grokPath,
-          "-v", `${repository}:/workspace`, ...(homeImage ? await runtimeHomeMounts(home) : ["-v", `${home}:/home/ubuntu`]), ...await currentSetupMounts(runDir, state, arm, home), ...exportMount, ...grokTask, ...debugStorage,
+          "-v", `${repository}:/workspace`, ...(homeImage ? await runtimeHomeMounts(home, profile) : ["-v", `${home}:/home/ubuntu`]), ...await currentSetupMounts(runDir, state, arm, home), ...exportMount, ...grokTask, ...debugStorage,
           ...(protectedArm ? protectedArgs(runDir, state, runtime) : []),
           homeImage ?? imageRef(state), ...launcher, ...executionArgs] });
         result = execution;

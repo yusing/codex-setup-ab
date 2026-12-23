@@ -1,7 +1,8 @@
 import { applySkillSelection } from "./setup-skills";
 import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { CONFIG_PROFILE_SUFFIX } from "./profiles";
 import { dependencyImage } from "./dependencies";
 import { checked, exec } from "./process";
 import { runOwnedContainer, withOwnedNetwork } from "./container";
@@ -55,13 +56,15 @@ async function imageId(docker: string, reference: string, signal?: AbortSignal):
 }
 
 /** Keep live evidence on the host while the rest of HOME uses Docker's private COW layer. */
-export async function runtimeHomeMounts(home: string): Promise<string[]> {
+export async function runtimeHomeMounts(home: string, profile?: string): Promise<string[]> {
   const codex = join(home, ".codex");
   const paths = ["sessions", "archived_sessions", "log"];
   for (const path of paths) await mkdir(join(codex, path), { recursive: true, mode: 0o700 });
+  const profileFile = profile ? `${profile}${CONFIG_PROFILE_SUFFIX}` : undefined;
   return ["-e", "CODEX_SQLITE_HOME=/runtime-state/codex", "-v", `${codex}:/runtime-state/codex`,
     ...paths.flatMap(path => ["-v", `${join(codex, path)}:/home/ubuntu/.codex/${path}`]),
-    "-v", `${join(codex, "auth.json")}:/home/ubuntu/.codex/auth.json`];
+    "-v", `${join(codex, "auth.json")}:/home/ubuntu/.codex/auth.json`,
+    ...(profileFile ? ["-v", `${join(codex, profileFile)}:/home/ubuntu/.codex/${profileFile}:ro`] : [])];
 }
 
 /** Fetch account-visible plugin inputs without invoking a model, once per shared image/auth identity. */
@@ -128,7 +131,12 @@ export async function prepareRuntimeHome(options: {
       const buildBase = `codex-ab-home-base:${base.slice("sha256:".length)}`;
       await checked([docker, "tag", base, buildBase], { signal });
       await cp(options.template, join(context, "home"), { recursive: true, verbatimSymlinks: true,
-        filter: source => resolve(source) !== resolve(options.template, ".codex/auth.json") });
+        filter: source => {
+          const abs = resolve(source);
+          if (abs === resolve(options.template, ".codex/auth.json")) return false;
+          if (dirname(abs) === resolve(options.template, ".codex") && basename(abs).endsWith(CONFIG_PROFILE_SUFFIX)) return false;
+          return true;
+        } });
       await applySkillSelection(join(context, "home"), options.skills);
       const configPath = join(context, "home/.codex/config.toml");
       if (config) {

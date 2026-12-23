@@ -103,13 +103,75 @@ function customArmRows() {
 function importedArmRows() {
   return armElements().flatMap((row, i) => armValue(row, "source") === "import" ? [{ target_arm: armKey(i), run_dir: armValue(row, "import-directory").trim(), arm: armValue(row, "import-arm").trim() }] : []);
 }
+function profileList() {
+  return Array.isArray(config?.profiles) && config.profiles.length
+    ? config.profiles
+    : [{ id: null, providerId: "openai", isDefault: true }];
+}
+function profileChoices(list = profileList()) {
+  const counts = new Map();
+  for (const item of list) counts.set(item.providerId, (counts.get(item.providerId) || 0) + 1);
+  return list.map(item => {
+    const duplicate = (counts.get(item.providerId) || 0) > 1;
+    return [item.id ?? "", duplicate && item.id ? item.providerId + " (" + item.id + ")" : item.providerId];
+  });
+}
+function profileMeta(id) {
+  return profileList().find(item => (item.id ?? "") === (id || ""));
+}
+function syncArmProfile(row, resetModel = false) {
+  const grok = $("f-preset").value === "codex-mekugi-grok";
+  const profileSelect = armInput(row, "profile");
+  const modelSelect = armInput(row, "model");
+  const effortSelect = armInput(row, "reasoning-effort");
+  const hint = row.querySelector(".profile-hint");
+  const selected = grok ? undefined : profileMeta(profileSelect.value);
+  if (hint) {
+    hint.textContent = selected?.baseUrl || "";
+    hint.hidden = !selected?.baseUrl;
+  }
+  if (grok) return;
+  const previous = modelSelect.value;
+  const options = [];
+  if (selected?.model && !config.models.some(item => item.id === selected.model)) {
+    options.push([selected.model, selected.model]);
+  }
+  for (const item of config.models) options.push([item.id, item.title]);
+  if (!resetModel && previous && !options.some(([id]) => id === previous)) {
+    options.unshift([previous, previous]);
+  }
+  modelSelect.innerHTML = options.map(([key, text]) => '<option value="' + esc(key) + '">' + esc(text) + "</option>").join("");
+  if (resetModel) {
+    modelSelect.value = selected?.model || (options.some(([id]) => id === previous) ? previous : config.defaults.model);
+    if (selected?.reasoningEffort && config.reasoningEfforts.includes(selected.reasoningEffort)) {
+      effortSelect.value = selected.reasoningEffort;
+    }
+  } else {
+    modelSelect.value = options.some(([id]) => id === previous) ? previous : (selected?.model || config.defaults.model);
+  }
+}
+function refreshProfilePickers() {
+  const choices = profileChoices();
+  for (const row of armElements()) {
+    const select = armInput(row, "profile");
+    if (!select) continue;
+    const current = select.value;
+    const options = [...choices];
+    if (current && !options.some(([id]) => id === current)) options.push([current, current]);
+    select.innerHTML = options.map(([key, text]) => '<option value="' + esc(key) + '">' + esc(text) + "</option>").join("");
+    select.value = current;
+    syncArmProfile(row, false);
+  }
+}
 function armSettings(row) {
   const settings = { ...row.originalSettings,
     model: armValue(row, "model"), reasoning_effort: armValue(row, "reasoning-effort"),
     cpus: armValue(row, "cpus"), memory: armValue(row, "memory"), timeout_seconds: Number(armValue(row, "run-timeout")),
     parallel_work: armInput(row, "parallel-work").checked,
   };
-  delete settings.auto_compact_limit; delete settings.mekugi_flags; delete settings.skills;
+  delete settings.profile; delete settings.auto_compact_limit; delete settings.mekugi_flags; delete settings.skills;
+  const profile = armInput(row, "profile") && !armInput(row, "profile").disabled ? armValue(row, "profile") : "";
+  if (profile && $("f-preset").value !== "codex-mekugi-grok") settings.profile = profile;
   if (armValue(row, "compact").trim()) settings.auto_compact_limit = Number(armValue(row, "compact"));
   if (armValue(row, "launcher") === "mekugi") {
     settings.mekugi_flags = MEKUGI_TOGGLES.filter(([name]) => !armInput(row, name).disabled).map(([name]) => "--" + name + "=" + armInput(row, name).checked);
@@ -152,7 +214,15 @@ function restoreArmsDraft() {
   for (const arm of draft.arms) {
     const row = addCustomArm(undefined, undefined, obj(arm.originalSettings));
     row.skillOverrides = Object.fromEntries(Object.entries(obj(arm.skills)).filter(([, value]) => typeof value === "boolean"));
+    const savedProfile = arm.fields.profile;
+    if (typeof savedProfile === "string" && armInput(row, "profile")) {
+      const profileSelect = armInput(row, "profile");
+      if (savedProfile && ![...profileSelect.options].some(option => option.value === savedProfile)) profileSelect.add(new Option(savedProfile, savedProfile));
+      profileSelect.value = savedProfile;
+      syncArmProfile(row, false);
+    }
     for (const input of row.querySelectorAll("[data-setting]")) {
+      if (input.dataset.setting === "profile") continue;
       const value = arm.fields[input.dataset.setting];
       if (input.type === "checkbox" && typeof value === "boolean") input.checked = value;
       else if (typeof value === "string") {
@@ -189,7 +259,22 @@ function addCustomArm(launcher = "mekugi", revision = "HEAD", settings = {}) {
     + '<div class="fresh-fields"><div class="grid">'
     + sel("Guidance", "setup", [["stock", "Minimal"], ["current", "Current tracked setup"], ["revision", "Setup commit"]], revision === "worktree" ? "current" : ["stock", "current"].includes(revision) ? revision : "revision")
     + f("Setup revision", "revision", ["stock", "current"].includes(revision) ? "HEAD" : revision)
-    + '</div><div class="grid">' + sel("Model", "model", grok ? [["grok:grok-4.7", "Grok 4.7"]] : config.models.map(item => [item.id, item.title]), settings.model || (grok ? "grok:grok-4.7" : config.defaults.model))
+    + '</div><div class="grid arm-model-row' + (grok ? "" : " has-profile") + '">'
+    + '<div class="field profile-field"' + (grok ? " hidden" : "") + '><label for="' + prefix + '-profile">Profile (-p)</label><select id="' + prefix + '-profile" name="profile">'
+    + (() => {
+      const choices = profileChoices();
+      const initial = settings.profile || "";
+      if (initial && !choices.some(([id]) => id === initial)) choices.push([initial, initial]);
+      return choices.map(([key, text]) => '<option value="' + esc(key) + '"' + (key === initial ? " selected" : "") + ">" + esc(text) + "</option>").join("");
+    })()
+    + '</select><p class="hint profile-hint" hidden></p></div>'
+    + sel("Model", "model", (() => {
+      if (grok) return [["grok:grok-4.7", "Grok 4.7"]];
+      const options = config.models.map(item => [item.id, item.title]);
+      const initialModel = settings.model || profileMeta(settings.profile || "")?.model || config.defaults.model;
+      if (initialModel && !options.some(([id]) => id === initialModel)) options.unshift([initialModel, initialModel]);
+      return options;
+    })(), settings.model || (grok ? "grok:grok-4.7" : (profileMeta(settings.profile || "")?.model || config.defaults.model)))
     + sel("Reasoning effort", "reasoning-effort", config.reasoningEfforts.map(value => [value, words(value)]), settings.reasoning_effort || (grok ? "high" : task.effort))
     + '</div><details class="arm-mekugi advanced" open><summary>Mekugi behavior</summary><div class="toggle-list">'
     + MEKUGI_TOGGLES.map(([name, label]) => cb(label, name, true)).join("")
@@ -206,12 +291,14 @@ function addCustomArm(launcher = "mekugi", revision = "HEAD", settings = {}) {
     input.dataset.setting = input.name;
     input.removeAttribute("name");
     input.addEventListener("change", () => {
+      if (input.dataset.setting === "profile") syncArmProfile(row, true);
       if (["setup", "revision"].includes(input.dataset.setting)) { row.skillOverrides = {}; row.skillsKey = undefined; }
       if (input.dataset.setting === "launcher" && $("f-preset").value === "setup-commits" && new Set(armElements().map(panel => armValue(panel, "launcher"))).size > 1) $("f-preset").value = "custom";
       updateCombination();
     });
   }
   armInput(row, "cpus").step = "any";
+  syncArmProfile(row, false);
   // Runtime timeout and Mekugi response timeout have separate owners.
   for (const flag of settings.mekugi_flags || []) {
     const [name, value] = flag.slice(2).split("="); const input = armInput(row, name);
@@ -324,6 +411,12 @@ function drawLaunch() {
   });
   for (const id of ["f-mekugi-build", "f-task-pack", "f-evaluation-mode"]) $(id).addEventListener("change", updateCombination);
   $("f-current-home").addEventListener("change", () => { for (const row of armElements()) { row.skillOverrides = {}; row.skillsKey = undefined; } updateCombination(); });
+  $("f-auth-file").addEventListener("change", async () => {
+    try {
+      const response = await api("profiles", { authFile: $("f-auth-file").value });
+      if (Array.isArray(response.profiles)) { config.profiles = response.profiles; refreshProfilePickers(); }
+    } catch { /* Keep the currently loaded profiles if the path is incomplete. */ }
+  });
   $("launch-form").oninput = () => { $("input-status").hidden = true; saveArmsDraft(); };
   $("launch-form").onchange = saveArmsDraft;
   armsDraftReady = false;
@@ -349,6 +442,14 @@ function updateCombination() {
     const guidance = armInput(row, "setup").closest(".grid");
     guidance.hidden = preset !== "custom" && armValue(row, "setup") !== "revision";
     guidance.classList.toggle("single-field", preset !== "custom" || armValue(row, "setup") !== "revision");
+    const grokPreset = preset === "codex-mekugi-grok";
+    const profileField = row.querySelector(".profile-field");
+    if (profileField) {
+      profileField.hidden = grokPreset;
+      armInput(row, "profile").disabled = grokPreset;
+      row.querySelector(".arm-model-row")?.classList.toggle("has-profile", !grokPreset);
+      syncArmProfile(row, false);
+    }
     row.querySelector(".arm-mekugi").hidden = launcher !== "mekugi";
     const dedup = armInput(row, "deduplicate-output"); dedup.disabled = preset === "duplicate-output";
     if (dedup.disabled) dedup.checked = index === 1;
@@ -406,6 +507,7 @@ async function compareAgainstHead(directory, statusId, button) {
     $("custom-arms").replaceChildren(); $("arm-tabs").replaceChildren();
     const settings = JSON.parse(options["arm-settings"] || "{}");
     for (const [i, arm] of JSON.parse(options.arms).entries()) addCustomArm(arm.launcher, arm.setup_commit, {
+      ...(options["codex-profile"] ? { profile: options["codex-profile"] } : {}),
       model: options.model, reasoning_effort: options["reasoning-effort"], cpus: options.cpus, memory: options.memory,
       timeout_seconds: Number(options.timeout), mekugi_flags: JSON.parse(options["mekugi-flags"] || "[]"), ...settings[armKey(i)],
     });

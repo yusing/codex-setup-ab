@@ -698,6 +698,8 @@ label.check {
 }
 
 .grid.single-field { grid-template-columns: 1fr; }
+.grid.arm-model-row.has-profile { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.profile-hint { word-break: break-all; }
 
 .field { min-width: 0; }
 .field .hint { margin-top: 6px; font-size: 12.5px; }
@@ -1745,7 +1747,7 @@ table.criteria tr.differs { background: var(--warning-surface); }
 }
 
 @media (max-width: 600px) {
-  .grid { grid-template-columns: 1fr; }
+  .grid, .grid.arm-model-row.has-profile { grid-template-columns: 1fr; }
   .skill-list { grid-template-columns: 1fr; }
   .task-settings, .arm-workspace { padding: 16px; }
   .arm-workspace > .section-heading { display: block; }

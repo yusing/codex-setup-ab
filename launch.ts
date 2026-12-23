@@ -4,6 +4,7 @@ import { evaluationPlan } from "./evaluation";
 import { readState, writeState } from "./state";
 import { compositionKeys, parseArmConfigurations } from "./arms";
 import { CODEX_MODELS, DEFAULT_CODEX_MODEL, REASONING_EFFORTS } from "./types";
+import { isValidProfileName } from "./profiles";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -85,8 +86,14 @@ export function launchConfiguration(input: CliOptions): { prepare: PrepareOption
   const count = positive(stringOption(o, "count", "1"), "Repeat count");
   const order = stringOption(o, "order", "concurrent");
   if (order !== "concurrent" && order !== "alternating") throw new Error("Order must be concurrent or alternating");
+  const codexProfile = o["codex-profile"] !== undefined ? stringOption(o, "codex-profile").trim() : undefined;
+  if (codexProfile !== undefined) {
+    if (!isValidProfileName(codexProfile)) throw new Error("Codex profile name must contain only letters, digits, underscores, or hyphens");
+    if (comparison === "codex-mekugi-grok") throw new Error("codex-mekugi-grok does not accept a Codex profile");
+  }
   const model = comparison === "codex-mekugi-grok" ? "grok:grok-4.7" : stringOption(o, "model", DEFAULT_CODEX_MODEL);
-  if (comparison !== "codex-mekugi-grok" && !CODEX_MODELS.some(item => item.id === model)) throw new Error(`Model must be ${CODEX_MODELS.map(item => item.id).join(", ")}`);
+  if (comparison !== "codex-mekugi-grok" && !codexProfile && !CODEX_MODELS.some(item => item.id === model)) throw new Error(`Model must be ${CODEX_MODELS.map(item => item.id).join(", ")}`);
+  if (codexProfile && (!model.trim() || /[\0\r\n]/.test(model))) throw new Error("Invalid model name");
   const effort = stringOption(o, "reasoning-effort", comparison === "codex-mekugi-grok" ? "high" : task.effort);
   if (!REASONING_EFFORTS.some(value => value === effort)) throw new Error(`Choose reasoning effort: ${REASONING_EFFORTS.join(", ")}`);
   // Apply the same Codex context limit to both minimal launcher arms.
@@ -140,14 +147,14 @@ export function launchConfiguration(input: CliOptions): { prepare: PrepareOption
   const profile = stringOption(o, "profile", "task");
   if (!["mekugi", "task", "skills-mgr-bundle", "godoxy-icons"].includes(profile)) throw new Error("Unknown task profile");
   const armSettings = o["arm-settings"] ? parseArmSettings(JSON.parse(stringOption(o, "arm-settings")), compositionKeys(customArms?.length ?? 2)) : undefined;
-  validateArmSettings({ comparison: comparison as PrepareOptions["comparison"], execution: { model, reasoning_effort: effort, service_tier: "default", current_launcher: mekugi ? "mekugi" : "codex" } as import("./types").RunState["execution"],
+  validateArmSettings({ comparison: comparison as PrepareOptions["comparison"], execution: { model, reasoning_effort: effort, service_tier: "default", current_launcher: mekugi ? "mekugi" : "codex", ...(codexProfile ? { profile: codexProfile } : {}) } as import("./types").RunState["execution"],
     arms: Object.fromEntries(compositionKeys(customArms?.length ?? 2).map((key, index) => [key, { repository: "", home_template: "", launcher: customArms?.[index]?.launcher }])), arm_settings: armSettings });
   return {
     prepare: {
       armSettings,
       arms: customArms,
       setupACommit: setupACommit || undefined, setupBCommit: setupBCommit || undefined,
-      comparison: comparison as PrepareOptions["comparison"], model: model as PrepareOptions["model"], reasoningEffort: effort as PrepareOptions["reasoningEffort"],
+      comparison: comparison as PrepareOptions["comparison"], codexProfile, model: model as PrepareOptions["model"], reasoningEffort: effort as PrepareOptions["reasoningEffort"],
       parallelWork: o["parallel-work"] === true,
       source: source.trim() ? resolve(source) : "", profile: profile as PrepareOptions["profile"],
       baseCommit: stringOption(o, "base"),

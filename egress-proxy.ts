@@ -143,6 +143,8 @@ export function buildNetworkPolicy(options: {
   mode?: NetworkPolicyMode;
   comparison?: Comparison;
   extraAllowedHosts?: readonly string[];
+  extraHttpPorts?: readonly number[];
+  extraConnectPorts?: readonly number[];
 }): NetworkPolicy {
   const mode = options.mode ?? "closed-book";
   if (mode === "online-unrestricted") {
@@ -162,11 +164,15 @@ export function buildNetworkPolicy(options: {
     ...defaultAllowedHosts(options.comparison),
     ...(options.extraAllowedHosts ?? []).map(normalizeAllowlistHost),
   ])];
+  const extraHttp = (options.extraHttpPorts ?? []).filter(port => !DEFAULT_ALLOWED_HTTP_PORTS.includes(port as 80 | 443));
+  const extraConnect = (options.extraConnectPorts ?? []).filter(port => !DEFAULT_ALLOWED_CONNECT_PORTS.includes(port as 443));
   return {
     schema: "codex-ab.network-policy.v1",
     candidate: "provider-allowlist-proxy",
     closed_book: true,
     allowed_hosts: allowedHosts,
+    ...(extraHttp.length ? { allowed_http_ports: [...new Set([...DEFAULT_ALLOWED_HTTP_PORTS, ...extraHttp])] } : {}),
+    ...(extraConnect.length ? { allowed_connect_ports: [...new Set([...DEFAULT_ALLOWED_CONNECT_PORTS, ...extraConnect])] } : {}),
     arm_connectivity: "separate-docker-networks",
     evaluator: "offline",
     judge: "provider-network-source-reader",
