@@ -32,7 +32,6 @@ export interface PrepareOptions {
   setupBCommit?: string;
   autoCompactLimit?: number;
   model?: BenchmarkModel;
-  grokBinary?: string;
   protectMekugi?: boolean;
   mekugiBuild?: string;
   mekugiSource?: string;
@@ -189,15 +188,6 @@ function minimalCodexConfig(model: RunState["execution"]["model"], effort: Reaso
   ]);
 }
 
-function grokStockConfig(reasoningEffort: ReasoningEffort): string {
-  return [
-    "[models]", 'default = "grok-4.7"', `default_reasoning_effort = "${reasoningEffort}"`,
-    "", "[features]", "telemetry = false", "",
-    "[ui]", 'permission_mode = "always-approve"', "",
-  ].join("\n");
-}
-
-
 function validatePairedMekugiComparison(comparison: RunState["comparison"], limit: number | undefined, flags: string[], protectedRuntime: boolean): void {
   if (comparison === "journal-compaction") throw new Error("journal-compaction is retired; prepare a supported comparison");
   if (limit !== undefined) {
@@ -226,7 +216,6 @@ export async function verifyPreparedInputs(runDir: string, state: RunState, purp
       [state.runtime_tools.current_setup_mise_source, state.runtime_tools.current_setup_mise_sha256, "current setup runtime"],
       [state.runtime_tools.mekugi_source, state.runtime_tools.mekugi_sha256, "Mekugi"],
       [state.runtime_tools.mekugi_exec_source, state.runtime_tools.mekugi_exec_sha256, "Mekugi companion"],
-      [state.runtime_tools.grok_source, state.runtime_tools.grok_sha256, "Grok"],
     ]) {
       if (purpose === "judging" && source && isAbsolute(source)) continue;
       if ((source || hash) && (!source || !hash || await sha256(resolve(runDir, source)) !== hash)) throw new Error(`snapshotted ${label} changed`);
@@ -272,32 +261,12 @@ export async function verifyPreparedInputs(runDir: string, state: RunState, purp
       || state.mekugi_exports_by_arm!.stock!.reader.sha256 !== state.mekugi_exports_by_arm!.current!.reader.sha256)) throw new Error(`${state.comparison} export validation identity changed`);
   }
   const stockMekugi = state.comparison === "stock-mekugi";
-  const grokComparison = state.comparison === "codex-mekugi-grok";
   const currentTemplate = join(runDir, "snapshots/current/home/ubuntu");
   const currentFiles = stockMekugi && state.runtime_tools.current_setup_mise_sha256 ? await manifest(currentTemplate) : undefined;
   if (sameSetup && (state.arms.stock.home_template !== state.arms.current.home_template || state.execution.current_launcher !== "mekugi")) throw new Error("same-setup treatment identity changed");
-  if (!sameSetup && !grokComparison && state.arms.stock.home_template !== "snapshots/stock/home/ubuntu") throw new Error("stock setup identity changed");
+  if (!sameSetup && state.arms.stock.home_template !== "snapshots/stock/home/ubuntu") throw new Error("stock setup identity changed");
   if (stockMekugi && (state.arms.current.home_template !== "snapshots/stock-mekugi/home/ubuntu" || state.execution.current_launcher !== "mekugi")) throw new Error("stock-mekugi treatment identity changed");
-  if (grokComparison && (state.arms.stock.home_template !== "snapshots/stock-mekugi/home/ubuntu" || state.arms.current.home_template !== "snapshots/stock-grok/home/ubuntu" || state.execution.current_launcher !== "grok" || state.execution.model !== "grok:grok-4.7")) {
-    throw new Error("codex-mekugi-grok treatment identity changed");
-  }
-  if (grokComparison) {
-    const mekugiHome = join(runDir, state.arms.stock.home_template);
-    const grokHome = join(runDir, state.arms.current.home_template);
-    const mekugiFiles = await manifest(mekugiHome);
-    const grokFiles = await manifest(grokHome);
-    if (mekugiFiles.length !== (state.runtime_tools.shared_binaries ? 1 : 2)
-      || await readFile(join(mekugiHome, ".codex/config.toml"), "utf8") !== minimalCodexConfig(state.execution.model, state.execution.reasoning_effort)
-      || !state.runtime_tools.shared_binaries && await sha256(join(mekugiHome, ".local/bin/mekugi")) !== state.runtime_tools.mekugi_sha256) {
-      throw new Error("codex-mekugi-grok Codex+Mekugi setup snapshot changed");
-    }
-    if (grokFiles.length !== (state.runtime_tools.shared_binaries ? 1 : 2)
-      || grokFiles.some(file => file.path !== ".grok/config.toml" && file.path !== ".grok/bin/grok")
-      || await readFile(join(grokHome, ".grok/config.toml"), "utf8") !== grokStockConfig(state.execution.reasoning_effort)
-      || !state.runtime_tools.shared_binaries && await sha256(join(grokHome, ".grok/bin/grok")) !== state.runtime_tools.grok_sha256) {
-      throw new Error("codex-mekugi-grok Grok setup snapshot changed");
-    }
-  } else if (!commitComparison) {
+  if (!commitComparison) {
     const stockFiles = await manifest(stock);
     const sharedTools = currentFiles?.filter(file => TOOL_SETUP_PATHS.some(path => file.path === path || file.path.startsWith(`${path}/`))) ?? [];
     const withoutTools = (files: Awaited<ReturnType<typeof manifest>>) => files.filter(file => !sharedTools.some(tool => tool.path === file.path));
@@ -380,14 +349,10 @@ export async function verifyPreparedInputs(runDir: string, state: RunState, purp
       throw new Error("current setup Rust runtime changed");
     }
   }
-  const mekugiTemplate = state.comparison === "codex-mekugi-grok" ? join(runDir, state.arms.stock.home_template) : join(runDir, state.arms.current.home_template);
-  if (state.execution.current_launcher === "mekugi" || state.comparison === "codex-mekugi-grok") {
+  const mekugiTemplate = join(runDir, state.arms.current.home_template);
+  if (state.execution.current_launcher === "mekugi") {
     const mekugi = state.runtime_tools.mekugi_sha256;
     if (!mekugi || !state.runtime_tools.shared_binaries && await sha256(join(mekugiTemplate, ".local/bin/mekugi")) !== mekugi) throw new Error("snapshotted Mekugi changed");
-  }
-  if (state.comparison === "codex-mekugi-grok") {
-    const grok = state.runtime_tools.grok_sha256;
-    if (!grok || !state.runtime_tools.shared_binaries && await sha256(join(runDir, state.arms.current.home_template, ".grok/bin/grok")) !== grok) throw new Error("snapshotted Grok changed");
   }
 }
 function replaceProjectTrust(config: string): string {
@@ -679,7 +644,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const runtimeHome = options.runtimeHome ?? options.currentHome;
   const build = options.mekugiBuild ? await readMekugiBuild(options.mekugiBuild) : undefined;
   if (build && !build.binaries.mekugi_exec) throw new Error("Mekugi build must pin both executables; capture a fresh build");
-  if (build) options = { ...options, currentLauncher: options.comparison === "codex-mekugi-grok" ? "grok" : "mekugi",
+  if (build) options = { ...options, currentLauncher: "mekugi",
     mekugiBinary: join(options.mekugiBuild!, "bin/mekugi"),
     mekugiSource: join(options.mekugiBuild!, "source") };
   const pack = options.taskPackPath ? await loadTaskPack(options.taskPackPath) : undefined;
@@ -693,7 +658,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const runawayGuard = normalizeRunawayGuardConfig(options.runawayGuard);
   const mekugiFlags = validateMekugiFlags(options.mekugiFlags ?? []);
   const comparison = options.comparison ?? "stock-current";
-  if (!["custom", "stock-current", "setup-commits", "same-setup", "stock-mekugi", "codex-mekugi-grok", "journal-compaction", "duplicate-output"].includes(comparison)) throw new Error("unknown comparison");
+  if (!["custom", "stock-current", "setup-commits", "same-setup", "stock-mekugi", "journal-compaction", "duplicate-output"].includes(comparison)) throw new Error("unknown comparison");
   const customArms = comparison === "custom" ? parseArmConfigurations(options.arms) : undefined;
   if (comparison !== "custom" && options.arms) throw new Error("--arms requires custom comparison");
   const keys = compositionKeys(customArms?.length ?? 2);
@@ -709,25 +674,20 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const pairedComparison = isPairedMekugiComparison(comparison);
   const pairedExports = pairedComparison || commitComparison && (customArms ? customArms.some(arm => arm.launcher === "mekugi") : options.currentLauncher === "mekugi" || Boolean(build));
   validatePairedMekugiComparison(comparison, options.autoCompactLimit, mekugiFlags, Boolean(options.protectMekugi));
-  const grokComparison = comparison === "codex-mekugi-grok";
-  const isolatedGuidance = comparison === "stock-mekugi" || grokComparison;
-  const isolatedFromCurrentTools = grokComparison;
+  const isolatedGuidance = comparison === "stock-mekugi";
   const launcherComparison = comparison === "same-setup" || comparison === "stock-mekugi" || pairedComparison;
-  const currentLauncher = (customArms ? customArms.some(arm => arm.launcher === "mekugi") ? "mekugi" : "codex" : options.currentLauncher) ?? (grokComparison ? "grok" : launcherComparison ? "mekugi" : "codex");
-  if (commitComparison && currentLauncher === "grok") throw new Error("setup-commits requires the Codex or Mekugi launcher");
-  if ((launcherComparison || grokComparison || pairedExports) && !options.mekugiSource) throw new Error(`${comparison} requires --mekugi-source to select export validation`);
+  const currentLauncher = (customArms ? customArms.some(arm => arm.launcher === "mekugi") ? "mekugi" : "codex" : options.currentLauncher) ?? (launcherComparison ? "mekugi" : "codex");
+  if ((launcherComparison || pairedExports) && !options.mekugiSource) throw new Error(`${comparison} requires --mekugi-source to select export validation`);
   if (launcherComparison && currentLauncher !== "mekugi") throw new Error(`${comparison} requires the Mekugi launcher`);
-  if (grokComparison && currentLauncher !== "grok") throw new Error("codex-mekugi-grok requires the Grok launcher");
-  if ((comparison === "stock-mekugi" || grokComparison) && options.reviewTreatment) throw new Error(`${comparison} does not accept a current-home review treatment`);
-  if ((comparison === "stock-mekugi" || grokComparison) && options.protectMekugi) throw new Error(`${comparison} does not support the current-home protected runtime`);
+  if (comparison === "stock-mekugi" && options.reviewTreatment) throw new Error(`${comparison} does not accept a current-home review treatment`);
+  if (comparison === "stock-mekugi" && options.protectMekugi) throw new Error(`${comparison} does not support the current-home protected runtime`);
   if (options.protectMekugi && (currentLauncher !== "mekugi" || !options.mekugiSource)) throw new Error("protected runtime requires Mekugi and matching --mekugi-source or --mekugi-build");
-  if (options.mekugiFlags?.length && currentLauncher !== "mekugi" && !grokComparison) throw new Error("Mekugi flags require the Mekugi launcher");
-  const reasoningEffort = options.reasoningEffort ?? (grokComparison ? "high" : "medium");
+  if (options.mekugiFlags?.length && currentLauncher !== "mekugi") throw new Error("Mekugi flags require the Mekugi launcher");
+  const reasoningEffort = options.reasoningEffort ?? "medium";
   if (!["mekugi", "godoxy-icons", "skills-mgr-bundle", "task"].includes(profile)) throw new Error("unknown benchmark profile");
-  if (!["codex", "mekugi", "grok"].includes(currentLauncher)) throw new Error("current launcher must be codex, mekugi, or grok");
-  if (options.codexProfile !== undefined) {
-    if (!isValidProfileName(options.codexProfile)) throw new Error("Codex profile name must contain only letters, digits, underscores, or hyphens");
-    if (grokComparison) throw new Error("codex-mekugi-grok does not accept a Codex profile");
+  if (!["codex", "mekugi"].includes(currentLauncher)) throw new Error("current launcher must be codex or mekugi");
+  if (options.codexProfile !== undefined && !isValidProfileName(options.codexProfile)) {
+    throw new Error("Codex profile name must contain only letters, digits, underscores, or hyphens");
   }
   const referencedProfiles = [...new Set([
     options.codexProfile,
@@ -762,7 +722,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
     extraHttpPorts: profileHttpPorts.length ? profileHttpPorts : undefined,
     extraConnectPorts: profileConnectPorts.length ? profileConnectPorts : undefined,
   });
-  const needsMekugi = currentLauncher === "mekugi" || grokComparison;
+  const needsMekugi = currentLauncher === "mekugi";
   if (options.mekugiBinary && !needsMekugi) throw new Error("--mekugi-bin requires a Mekugi launcher treatment");
   if (!REASONING_EFFORTS.includes(reasoningEffort)) throw new Error(`reasoning effort must be one of: ${REASONING_EFFORTS.join(", ")}`);
   if (profile === "godoxy-icons" && (options.baseCommit !== GODOXY_ICONS.base_commit || options.forbiddenCommit !== GODOXY_ICONS.forbidden_commit)) {
@@ -801,10 +761,10 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   if (!bunMatch || Number(bunMatch[1]) < 1 || (Number(bunMatch[1]) === 1 && Number(bunMatch[2]) < 4)) {
     throw new Error(`Bun 1.4 or later is required, got ${bunVersion || "(empty version)"}`);
   }
-  const miseBinary = isolatedFromCurrentTools ? undefined : await realpath(join(runtimeHome, ".local/bin/mise"));
-  const miseStat = miseBinary ? await stat(miseBinary) : undefined;
-  if (miseStat && (!miseStat.isFile() || (miseStat.mode & 0o111) === 0)) throw new Error(`current setup manager is not executable: ${miseBinary}`);
-  const miseSha256 = miseBinary ? await sha256(miseBinary) : undefined;
+  const miseBinary = await realpath(join(runtimeHome, ".local/bin/mise"));
+  const miseStat = await stat(miseBinary);
+  if (!miseStat.isFile() || (miseStat.mode & 0o111) === 0) throw new Error(`current setup manager is not executable: ${miseBinary}`);
+  const miseSha256 = await sha256(miseBinary);
   const mekugiBinary = needsMekugi
     ? await realpath(options.mekugiBinary ?? join(runtimeHome, "go/bin/mekugi"))
     : undefined;
@@ -817,15 +777,8 @@ export async function prepare(options: PrepareOptions): Promise<string> {
     if (!info.isFile() || (info.mode & 0o111) === 0) throw new Error("Mekugi companion is not executable");
   }
   const mekugiExecSha256 = mekugiExec ? await sha256(mekugiExec) : undefined;
-  const grokBinary = grokComparison ? await realpath(options.grokBinary ?? join(runtimeHome, ".grok/bin/grok")) : undefined;
-  const grokStat = grokBinary ? await stat(grokBinary) : undefined;
-  if (grokStat && (!grokStat.isFile() || (grokStat.mode & 0o111) === 0)) throw new Error(`Grok executable is not executable: ${grokBinary}`);
-  const grokSha256 = grokBinary ? await sha256(grokBinary) : undefined;
-  const grokVersion = grokBinary ? (await checked([grokBinary, "--version"])).stdout.trim() : undefined;
-  if (grokBinary && !/^grok \d+\.\d+\.\d+/.test(grokVersion ?? "")) throw new Error(`unexpected Grok version: ${grokVersion}`);
-  if (options.model && !options.codexProfile && !CODEX_MODELS.some(item => item.id === options.model) && !(grokComparison && options.model === "grok:grok-4.7")) throw new Error("unsupported benchmark model");
-  const model: BenchmarkModel = grokComparison ? "grok:grok-4.7" : options.model ?? DEFAULT_CODEX_MODEL;
-  if (options.model && grokComparison && options.model !== model) throw new Error(`${comparison} uses ${model}`);
+  if (options.model && !options.codexProfile && !CODEX_MODELS.some(item => item.id === options.model)) throw new Error("unsupported benchmark model");
+  const model: BenchmarkModel = options.model ?? DEFAULT_CODEX_MODEL;
   if (!(await exists(join(source, ".git")))) throw new Error(`source is not a Git worktree: ${source}`);
   const runDir = await realpath(await mkdtemp(join(options.outputParent ?? "/var/tmp", "task-run-")));
   await chmod(runDir, 0o700);
@@ -940,21 +893,13 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const currentConfig = Bun.TOML.parse(await readFile(join(currentTemplate, ".codex/config.toml"), "utf8")) as Record<string, unknown>;
   const serviceTier = isolatedGuidance ? "default" : currentConfig.service_tier ?? "default";
   if (typeof serviceTier !== "string" || !serviceTier.trim()) throw new Error("configured service_tier must be a nonempty string");
-  const currentSetupInstalls = isolatedFromCurrentTools
-    ? join(runDir, "snapshots/current/mise/installs")
-    : await realpath(join(runtimeHome, ".local/share/mise/installs"));
-  let setupFiles: SnapshotFile[] = [];
-  if (isolatedFromCurrentTools) {
-    progress("omitting the unused current-home tool store from isolated launcher snapshots");
-    await mkdir(currentSetupInstalls, { recursive: true });
-  } else {
-    progress(`recording tool metadata for read-only mount (no content reads): ${currentSetupInstalls}`);
-    setupFiles = await recordToolStore(currentSetupInstalls);
-    progress(`recorded metadata for ${setupFiles.length} tool-store entries; no installed tools read or copied`);
-  }
+  const currentSetupInstalls = await realpath(join(runtimeHome, ".local/share/mise/installs"));
+  progress(`recording tool metadata for read-only mount (no content reads): ${currentSetupInstalls}`);
+  const setupFiles: SnapshotFile[] = await recordToolStore(currentSetupInstalls);
+  progress(`recorded metadata for ${setupFiles.length} tool-store entries; no installed tools read or copied`);
   const currentSetupFiles = join(runDir, "snapshots/current/mise-files.json.gz");
   const toolManifest: ToolStoreManifest = { files: setupFiles };
-  const brew = !isolatedFromCurrentTools && process.platform === "linux" ? Bun.which("brew", { PATH: process.env.PATH }) : null;
+  const brew = process.platform === "linux" ? Bun.which("brew", { PATH: process.env.PATH }) : null;
   if (brew) {
     const prefix = await realpath((await checked([brew, "--prefix"], { env: { HOMEBREW_NO_AUTO_UPDATE: "1" } })).stdout.trim());
     if (prefix === "/" || prefix === await realpath(options.currentHome)) throw new Error("Linuxbrew prefix must be a dedicated tool installation");
@@ -975,14 +920,9 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const stockTemplate = join(runDir, "snapshots/stock/home/ubuntu");
   await mkdir(join(stockTemplate, ".codex"), { recursive: true });
   const stockMekugiTemplate = join(runDir, "snapshots/stock-mekugi/home/ubuntu");
-  if (comparison === "stock-mekugi" || grokComparison) {
+  if (comparison === "stock-mekugi") {
     await mkdir(join(stockMekugiTemplate, ".codex"), { recursive: true });
     await writeFile(join(stockMekugiTemplate, ".codex/config.toml"), minimalCodexConfig(model, reasoningEffort), { mode: 0o600 });
-  }
-  if (grokComparison) {
-    const grokTemplate = join(runDir, "snapshots/stock-grok/home/ubuntu");
-    await mkdir(join(grokTemplate, ".grok"), { recursive: true });
-    await writeFile(join(grokTemplate, ".grok/config.toml"), grokStockConfig(reasoningEffort), { mode: 0o600 });
   }
   if (!commitComparison) await writeFile(join(stockTemplate, ".codex/config.toml"), minimalCodexConfig(model, reasoningEffort), { mode: 0o600 });
   if (comparison === "stock-mekugi") {
@@ -1001,7 +941,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
     const readerPath = "snapshots/runtime/benchmark_jsonl.py";
     await writeFile(join(runDir, readerPath), MEKUGI_EXPORT_SCRIPTS["benchmark_jsonl.py"]);
     await writeFile(join(runDir, validatorPath), MEKUGI_EXPORT_SCRIPTS["analyze_capture.py"]);
-    const exportRoot = join(dirname(repositories[grokComparison ? "stock" : "current"]), "exports");
+    const exportRoot = join(dirname(repositories.current), "exports");
     mekugiExports = { capture: join(exportRoot, "capture.jsonl"), metrics: join(exportRoot, "metrics.json"),
       validator: { path: validatorPath, sha256: await sha256(join(runDir, validatorPath)) },
       reader: { path: readerPath, sha256: await sha256(join(runDir, readerPath)) } };
@@ -1059,19 +999,18 @@ export async function prepare(options: PrepareOptions): Promise<string> {
     runtime_tools: {
       bun: bunBinary, bun_sha256: await sha256(bunBinary), shared_binaries: true,
       ...imageCodex.tools,
-      current_setup_installs: isolatedFromCurrentTools ? relative(runDir, currentSetupInstalls) : currentSetupInstalls,
+      current_setup_installs: currentSetupInstalls,
       current_setup_files: relative(runDir, currentSetupFiles), current_setup_files_sha256: await sha256(currentSetupFiles),
       current_setup_mise_sha256: miseSha256,
       current_setup_mise_source: miseBinary,
       mekugi_exec_source: mekugiExec ? "snapshots/runtime/mekugi-exec" : undefined, mekugi_exec_sha256: mekugiExecSha256,
       mekugi_source: frozenMekugi, mekugi_sha256: mekugiSha256, mekugi_in_image: needsMekugi || undefined,
       mekugi_runtime: mekugiRuntime,
-      grok_source: grokBinary, grok_sha256: grokSha256, grok_version: grokVersion,
     },
     operator: { uid: 1000, gid: 1000 },
     arms: customArms ? Object.fromEntries(keys.map((arm, index) => [arm, { repository: repositories[arm], home_template: `snapshots/${arm}/home/ubuntu`, launcher: customArms[index]!.launcher }])) : {
-      stock: { repository: repositories.stock, home_template: (comparison === "same-setup" || pairedComparison) ? "snapshots/current/home/ubuntu" : grokComparison ? "snapshots/stock-mekugi/home/ubuntu" : "snapshots/stock/home/ubuntu" },
-      current: { repository: repositories.current, home_template: grokComparison ? "snapshots/stock-grok/home/ubuntu" : comparison === "stock-mekugi" ? "snapshots/stock-mekugi/home/ubuntu" : "snapshots/current/home/ubuntu" },
+      stock: { repository: repositories.stock, home_template: (comparison === "same-setup" || pairedComparison) ? "snapshots/current/home/ubuntu" : "snapshots/stock/home/ubuntu" },
+      current: { repository: repositories.current, home_template: comparison === "stock-mekugi" ? "snapshots/stock-mekugi/home/ubuntu" : "snapshots/current/home/ubuntu" },
     },
   };
   validateArmSettings(state);

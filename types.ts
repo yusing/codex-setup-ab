@@ -2,8 +2,8 @@ import type { CriterionEvidence } from "./semantic";
 import type { CandidateFailureClassification, CandidateRetryAttempt } from "./candidate-failure";
 
 export type BenchmarkProfile = "mekugi" | "godoxy-icons" | "skills-mgr-bundle" | "task";
-export type CodexLauncher = "codex" | "mekugi" | "grok";
-export type Comparison = "custom" | "stock-current" | "setup-commits" | "same-setup" | "stock-mekugi" | "codex-mekugi-grok" | "journal-compaction" | "duplicate-output";
+export type CodexLauncher = "codex" | "mekugi";
+export type Comparison = "custom" | "stock-current" | "setup-commits" | "same-setup" | "stock-mekugi" | "journal-compaction" | "duplicate-output";
 export const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type ReasoningEffort = typeof REASONING_EFFORTS[number];
 export const DEFAULT_CODEX_MODEL = "gpt-6-astra";
@@ -15,7 +15,7 @@ export const CODEX_MODELS = [
   { id: "gpt-6.2-sol", title: "GPT-6.2 Sol" },
   { id: "gpt-6.3-astra", title: "GPT-6.3 Astra" },
 ] as const;
-export type BenchmarkModel = typeof CODEX_MODELS[number]["id"] | "grok:grok-4.7" | (string & {});
+export type BenchmarkModel = typeof CODEX_MODELS[number]["id"] | (string & {});
 
 export type ArmOrder = "concurrent" | "stock-first" | "current-first";
 export type NetworkPolicyMode = "closed-book" | "online-unrestricted";
@@ -214,9 +214,6 @@ export interface RunState {
     mekugi_sha256?: string;
     mekugi_in_image?: boolean;
     mekugi_runtime?: import("./mekugi-runtime").MekugiRuntimeFile[];
-    grok_source?: string;
-    grok_sha256?: string;
-    grok_version?: string;
     codex_code_mode_host_size: number;
   };
   operator: { uid: number; gid: number };
@@ -231,7 +228,6 @@ export interface RunState {
   results?: Partial<Record<ArmName, ArmResult>>;
   arm_attempts?: Partial<Record<ArmName, {
     codex_home: string;
-    grok_home?: string;
     container: string;
     started_at: string;
     finished_at?: string;

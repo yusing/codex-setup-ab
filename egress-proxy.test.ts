@@ -138,7 +138,7 @@ test("allowlist matcher enforces exact hosts, case-insensitivity, port rules, an
   expect(explicitIp).toEqual({ allowed: true, host: "127.0.0.1", port: 443 });
 });
 
-test("policy builders and parsers handle Codex, Grok, custom allowlists, and invalid inputs", () => {
+test("policy builders and parsers handle Codex, custom allowlists, and invalid inputs", () => {
   expect(buildNetworkPolicy({ comparison: "stock-current" })).toEqual({
     schema: "codex-ab.network-policy.v1",
     candidate: "provider-allowlist-proxy",
@@ -149,12 +149,12 @@ test("policy builders and parsers handle Codex, Grok, custom allowlists, and inv
     judge: "provider-network-source-reader",
   });
 
-  const grokPolicy = buildNetworkPolicy({ comparison: "codex-mekugi-grok", extraAllowedHosts: ["Custom.Example.COM"] });
-  expect(grokPolicy.closed_book).toBe(true);
-  if (grokPolicy.closed_book) {
-    expect(grokPolicy.allowed_hosts).toEqual([
+  const customPolicy = buildNetworkPolicy({ comparison: "stock-current", extraAllowedHosts: ["Custom.Example.COM"] });
+  expect(customPolicy.closed_book).toBe(true);
+  if (customPolicy.closed_book) {
+    expect(customPolicy.allowed_hosts).toEqual([
       "chatgpt.com", "api.openai.com", "auth.openai.com",
-      "cli-chat-proxy.grok.com", "api.x.ai", "custom.example.com",
+      "custom.example.com",
     ]);
   }
 

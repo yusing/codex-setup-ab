@@ -171,10 +171,7 @@ last=; for argument in "$@"; do last="$argument"; done
 '${fakePath}' "$@" || exit
 case "$1:$last" in start:*-semantic-?-round-1-candidate-2-fixture)
   output=$(cat '${fakePath}.state/'$last.verifier-results)
-  python3 - "$output/result.json" <<'PYFIX'
-import json,pathlib,sys
-p=pathlib.Path(sys.argv[1]); r=json.loads(p.read_text()); r.update(status='evaluator_wiring',completed=0,cases=[],detail='Wrong fixture adapter'); p.write_text(json.dumps(r))
-PYFIX
+  jq -c '.status="evaluator_wiring" | .completed=0 | .cases=[] | .detail="Wrong fixture adapter"' "$output/result.json" > "$output/result.json.tmp" && mv "$output/result.json.tmp" "$output/result.json"
   exit 0 ;;
 esac
 `, 0o755);
@@ -187,8 +184,9 @@ esac
     const path = join(root, `fake-owned-docker-${crypto.randomUUID()}.sh`);
     const log = `${path}.log`;
     const stateDir = `${path}.state`;
+    await mkdir(stateDir, { recursive: true });
     await file(`${path}.patch`, candidatePatch);
-    await file(`${path}.collector.txt`, candidateCollector);
+    await file(`${path}.collector.ts`, candidateCollector);
     await file(`${path}.capture.ts`, `
 const [capture, repository, seed] = process.argv.slice(2);
 const patch = ${JSON.stringify(`${path}.patch`)};
@@ -197,8 +195,8 @@ if (await Bun.file(patch).size) {
   if (await applied.exited) process.exit(1);
 }
 const spec = {mode:"capture",baseline:false,clean:false,base:${JSON.stringify(base)},tree:${JSON.stringify((await checked(["git", "-C", source, "rev-parse", `${base}^{tree}`])).stdout.trim())},forbidden:"f".repeat(40),icons:false,submodules:[],workspace:repository,seed,destination:capture};
-const child = Bun.spawn([process.execPath,"-e",await Bun.file(${JSON.stringify(`${path}.collector.txt`)}).text(),JSON.stringify(spec)],{stdout:"inherit",stderr:"inherit"});
-process.exit(await child.exited);
+process.argv = [process.execPath, JSON.stringify(spec)];
+await import(${JSON.stringify(`${path}.collector.ts`)});
 `);
     const candidates = Array.from({ length: candidateCount }, (_, index) => `candidate-${index + 1}`);
     const judgeAssessment = (omit?: "criteria" | "quality_aspects") => JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({
@@ -212,14 +210,14 @@ process.exit(await child.exited);
     const invalidResponse = judgeAssessment(invalidAssessment?.omit);
     const harnessPlan = JSON.stringify(Object.fromEntries(candidates.map(id => [id,
       [{ criterion: "fixture", files: [{ path: "extra.cjs", source: "if (1 !== 1) process.exit(1)" }], command: ["node", "extra.cjs"], rationale: "Fixture behavior checked.", verification: fixtureVerification, repair: fixtureRepair }]])));
-    await file(path, `#!/bin/sh
+    await file(path, `#!/bin/bash
 set -u
-mkdir -p '${stateDir}'
 # Shell printf can split long collector scripts across concurrent appends.
-if [ "$1" = create ]; then
-  bun -e 'require("node:fs").writeSync(1, process.argv.slice(1).join(" ") + "\\n")' -- "$(date +%s%N)" "$@" >> '${log}' || exit 1
+line="$*"
+if [[ $1 == create && \${#line} -gt 2048 ]]; then
+  flock '${log}.lock' printf '%s %s\\n' "\${EPOCHREALTIME/./}000" "$line" >> '${log}' || exit 1
 else
-  printf '%s %s\\n' "$(date +%s%N)" "$*" >> '${log}'
+  printf '%s %s\\n' "\${EPOCHREALTIME/./}000" "$line" >> '${log}'
 fi
 operation="$1"; shift
 case "$operation" in
@@ -238,7 +236,7 @@ case "$operation" in
       inspect)
         name=; for argument in "$@"; do name="$argument"; done
         if [ ! -f '${stateDir}/network-'$name ]; then echo "Error: No such network: $name" >&2; exit 1; fi
-        cat '${stateDir}/network-'$name
+        printf '%s' "$(<'${stateDir}/network-'$name)"
         ;;
       rm)
         name="$1"
@@ -279,7 +277,7 @@ case "$operation" in
     esac
     case "$name" in
       *-judge-*) cp "$setup/.codex/config.toml" '${stateDir}/'$name.config.toml ;;
-      *-preflight-setup|*-preflight-grok|*-preflight-mekugi*|*-preflight-environment-*)
+      *-preflight-setup|*-preflight-mekugi*|*-preflight-environment-*)
         test -w "$setup/.local/bin" || exit 2
         printf 'PREFLIGHT_HOME %s\\n' "$setup" >> '${log}'
         if test -f "$setup/.local/bin/check_project"; then
@@ -306,39 +304,32 @@ case "$operation" in
       ])}' ;;
       *-preflight-network-*) ${networkFailure ? "echo 'curl: (7) Network unreachable' >&2; status=7" : "printf '%s' '403'"} ;;
       *-preflight-environment-*) : ;;
-      *-preflight-grok) printf '%s\\n' 'grok 1.0.30' ;;
       *-preflight-mekugi*-options) printf '%s\\n' 'Usage: mekugi [flags]' \\
         '       mekugi [flags] codex headless --yolo' '  -deduplicate-output' '  -shell-guard' \\
         '  -child-reply-summary' '  -debug' '  -timeout duration' \\
-        '  -stream-idle-timeout duration' '  -grok-auth-file string' ;;
+        '  -stream-idle-timeout duration' ;;
       *-preflight-mekugi-runtime-*) printf '%s\\n' CODEX_AB_TOOL_HOST_OK ;;
       *-preflight-mekugi|*-preflight-mekugi-*) printf '%s\\n' 'Usage: mekugi [flags]' ;;
       *-warm) ${failWarm ? "echo prewarm-failed >&2; status=9" : ":"} ;;
       *-capture)
-        capture=$(cat '${stateDir}/'$name.capture)
-        bun '${path}.capture.ts' "$capture" "$(cat '${stateDir}/'$name.repository)" "$(cat '${stateDir}/'$name.seed)" || status=1
+        capture=$(<'${stateDir}/'$name.capture)
+        bun '${path}.capture.ts' "$capture" "$(<'${stateDir}/'$name.repository)" "$(<'${stateDir}/'$name.seed)" || status=1
         rm -f '${stateDir}/'$name.capture
         ;;
       *-reader-probe-*) printf '%s\\n' '${JUDGE_DISABLED_FEATURES.map(key => `${key} stable false`).join("\n")}' ;;
       *-judge-*-harness-*)
         cat >'${stateDir}/'$name.prompt
-        sleep 0.1
-        harness=$(cat '${stateDir}/'$name.harness)
+        harness=$(<'${stateDir}/'$name.harness)
         printf '%s\\n' '${harnessPlan}' > "$harness/checks.json"
         mkfifo "$harness/draft.pipe"
         printf '%s\\n' '${JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ plan_file: "checks.json" }) } })}'
         ${failHarnessPass ? `case "$name" in *-judge-${failHarnessPass}-harness-*) status=9 ;; esac` : ":"}
         ;;
       *-semantic-*|*-qualification-*)
-        python3 - "$(cat '${stateDir}/'$name.semantic-harness)" "$(cat '${stateDir}/'$name.verifier-results)" "$(cat '${stateDir}/'$name.semantic-candidate)" <<'PY'
-import json,pathlib,sys
-h=json.load(open(sys.argv[1])); cases=h.get('verification',{}).get('cases',[])
-failed=any(('/qualification/'+role+'/candidate') in sys.argv[3] for role in ['baseline','negative'])
-record=dict(schema='codex-ab.verifier-result.v1',check_sha256=h['check_sha256'],status=('assertion_failure' if failed else 'passed') if cases else 'incomplete',
-  expected=len(cases),completed=len(cases),detail='Model-free fake supervisor fixture',
-  cases=[dict(id=item['id'],status='fail' if failed else 'pass',exit_code=1 if failed else 0,stdout='',stderr='') for item in cases])
-(pathlib.Path(sys.argv[2])/'result.json').write_text(json.dumps(record))
-PY
+        cand=$(<'${stateDir}/'$name.semantic-candidate)
+        failed=false
+        case "$cand" in */qualification/baseline/candidate*|*/qualification/negative/candidate*) failed=true ;; esac
+        jq -c --argjson failed "$failed" '(.verification.cases // []) as $cases | {schema:"codex-ab.verifier-result.v1",check_sha256:.check_sha256,status:(if ($cases|length)==0 then "incomplete" elif $failed then "assertion_failure" else "passed" end),expected:($cases|length),completed:($cases|length),detail:"Model-free fake supervisor fixture",cases:($cases|map({id:.id,status:(if $failed then "fail" else "pass" end),exit_code:(if $failed then 1 else 0 end),stdout:"",stderr:""}))}' "$(<'${stateDir}/'$name.semantic-harness)" > "$(<'${stateDir}/'$name.verifier-results)/result.json"
         ;;
       *-judge-*-assessment-*)
         cat >'${stateDir}/'$name.prompt
@@ -353,18 +344,18 @@ PY
         ;;
       *-egress-proxy)
         if [ -f '${stateDir}/'$name.proxy-ready ]; then
-          printf 'ready\\n' > "$(cat '${stateDir}/'$name.proxy-ready)/ready"
+          printf 'ready\\n' > "$(<'${stateDir}/'$name.proxy-ready)/ready"
         fi
         exit 0
         ;;
       *-stock|*-current|*-arm-[0-9]*)
         trap 'exit 143' TERM INT
-        sleep ${sleepSeconds}
+        ${sleepSeconds > 0 ? `sleep ${sleepSeconds}` : ":"}
         printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
         ;;
     esac
-    printf '%s FINISH %s\\n' "$(date +%s%N)" "$name" >> '${log}'
-    case "$(cat '${stateDir}/'$name)" in *--rm*) rm -f '${stateDir}/'$name ;; esac
+    printf '%s FINISH %s\\n' "\${EPOCHREALTIME/./}000" "$name" >> '${log}'
+    case "$(<'${stateDir}/'$name)" in *--rm*) rm -f '${stateDir}/'$name ;; esac
     exit "$status"
     ;;
   stop) echo stopped ;;
@@ -374,7 +365,7 @@ PY
     target=; for argument in "$@"; do target="$argument"; done
     if [ ! -f '${stateDir}/'$target ]; then echo "Error: No such object: $target" >&2; exit 1; fi
     case " $* " in
-      *'codex-ab.owner'*) sed -n 's/.*codex-ab.owner=\\([^ ]*\\).*/\\1/p' '${stateDir}/'$target ;;
+      *'codex-ab.owner'*) spec=$(<'${stateDir}/'$target); rest=\${spec#*codex-ab.owner=}; printf '%s\\n' "\${rest%% *}" ;;
       *'State.Running'*) echo true ;;
       *) echo "$target" ;;
     esac

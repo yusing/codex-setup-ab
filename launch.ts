@@ -32,7 +32,6 @@ export const COMPARISONS = [
   { id: "same-setup", title: "Current Codex versus Mekugi", a: "Codex · current setup", b: "Mekugi · current setup", description: "Keep guidance fixed; change the launcher." },
   { id: "stock-mekugi", title: "Minimal Codex versus minimal Mekugi", a: "Codex · minimal setup", b: "Mekugi · minimal setup", description: "Isolate the launcher with minimal guidance." },
   { id: "duplicate-output", title: "Duplicate output off versus on", a: "Mekugi · projection off", b: "Mekugi · projection on", description: "Keep the current setup and compare output projection." },
-  { id: "codex-mekugi-grok", title: "Mekugi versus Grok CLI", a: "Mekugi · Grok", b: "Grok CLI", description: "Compare launchers on the fixed Grok model." },
 ];
 
 function mekugiSource(): string {
@@ -60,9 +59,7 @@ export function launchDefaults(): CliOptions {
     "docker-bin": process.env.CODEX_AB_DOCKER_BIN ?? "docker",
     "mekugi-source": mekugiSource(),
     "mekugi-bin": process.env.CODEX_AB_MEKUGI_BIN ?? join(homedir(), "go/bin/mekugi"),
-    "grok-bin": process.env.CODEX_AB_GROK_BIN ?? join(homedir(), ".grok/bin/grok"),
     "auth-file": process.env.CODEX_AB_AUTH_FILE ?? join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "auth.json"),
-    "grok-auth-file": process.env.CODEX_AB_GROK_AUTH_FILE ?? join(homedir(), ".grok/auth.json"),
   };
 }
 const stringOption = (o: CliOptions, key: string, fallback = ""): string => typeof o[key] === "string" ? o[key] as string : fallback;
@@ -70,7 +67,7 @@ function positive(value: string, label: string): number {
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) throw new Error(`${label} must be a positive integer`);
   return Number(value);
 }
-export function launchConfiguration(input: CliOptions): { prepare: PrepareOptions; count: number; order: "concurrent" | "alternating"; docker: string; auth: string; grokAuth: string; prepareOnly: boolean; importArms?: import("./types").ArmImport[]; evaluation: import("./types").EvaluationPlan } {
+export function launchConfiguration(input: CliOptions): { prepare: PrepareOptions; count: number; order: "concurrent" | "alternating"; docker: string; auth: string; prepareOnly: boolean; importArms?: import("./types").ArmImport[]; evaluation: import("./types").EvaluationPlan } {
   const defaults = taskCatalog().find(task => task.id === input.task);
   const taskDefaults: CliOptions = defaults?.preset && !input.preset && !input.comparison
     ? { preset: defaults.preset } : {};
@@ -89,12 +86,11 @@ export function launchConfiguration(input: CliOptions): { prepare: PrepareOption
   const codexProfile = o["codex-profile"] !== undefined ? stringOption(o, "codex-profile").trim() : undefined;
   if (codexProfile !== undefined) {
     if (!isValidProfileName(codexProfile)) throw new Error("Codex profile name must contain only letters, digits, underscores, or hyphens");
-    if (comparison === "codex-mekugi-grok") throw new Error("codex-mekugi-grok does not accept a Codex profile");
   }
-  const model = comparison === "codex-mekugi-grok" ? "grok:grok-4.7" : stringOption(o, "model", DEFAULT_CODEX_MODEL);
-  if (comparison !== "codex-mekugi-grok" && !codexProfile && !CODEX_MODELS.some(item => item.id === model)) throw new Error(`Model must be ${CODEX_MODELS.map(item => item.id).join(", ")}`);
+  const model = stringOption(o, "model", DEFAULT_CODEX_MODEL);
+  if (!codexProfile && !CODEX_MODELS.some(item => item.id === model)) throw new Error(`Model must be ${CODEX_MODELS.map(item => item.id).join(", ")}`);
   if (codexProfile && (!model.trim() || /[\0\r\n]/.test(model))) throw new Error("Invalid model name");
-  const effort = stringOption(o, "reasoning-effort", comparison === "codex-mekugi-grok" ? "high" : task.effort);
+  const effort = stringOption(o, "reasoning-effort", task.effort);
   if (!REASONING_EFFORTS.some(value => value === effort)) throw new Error(`Choose reasoning effort: ${REASONING_EFFORTS.join(", ")}`);
   // Apply the same Codex context limit to both minimal launcher arms.
   const limitText = o["auto-compact-limit"] ?? (comparison === "stock-mekugi" && task.compactLimit ? String(task.compactLimit) : undefined);
@@ -111,8 +107,8 @@ export function launchConfiguration(input: CliOptions): { prepare: PrepareOption
   }
   const mekugi = customArms ? customArms.some(arm => arm.launcher === "mekugi") : !["stock-current", "setup-commits"].includes(comparison) || o["current-launcher"] === "mekugi" || Boolean(o["mekugi-build"]);
   if (task.id === MEKUGI_SOURCE_TASK && mekugi) throw new Error("Mekugi comparisons require a task outside Mekugi; choose another task");
-  if (["stock-mekugi", "codex-mekugi-grok"].includes(comparison) && o["review-treatment"]) throw new Error("This comparison does not accept a reviewer overlay");
-  if (o["protect-mekugi"] && (!mekugi || ["stock-mekugi", "codex-mekugi-grok", "duplicate-output"].includes(comparison))) throw new Error("Protected runtime requires current-setup Mekugi or same-setup");
+  if (comparison === "stock-mekugi" && o["review-treatment"]) throw new Error("This comparison does not accept a reviewer overlay");
+  if (o["protect-mekugi"] && (!mekugi || ["stock-mekugi", "duplicate-output"].includes(comparison))) throw new Error("Protected runtime requires current-setup Mekugi or same-setup");
   if (comparison === "duplicate-output" && flags.some(flag => flag === "--deduplicate-output" || flag.startsWith("--deduplicate-output="))) throw new Error("The paired feature comparison owns its treatment flag and requires Mekugi Codex routing");
   if (o["mekugi-build"] && (input["mekugi-bin"] || input["mekugi-source"])) throw new Error("A captured Mekugi build owns its source and executable");
   const setupACommit = stringOption(o, "setup-a-commit").trim();
@@ -165,17 +161,16 @@ export function launchConfiguration(input: CliOptions): { prepare: PrepareOption
       currentHome: resolve(stringOption(o, "current-home")), runtimeHome: o["runtime-home"] ? resolve(stringOption(o, "runtime-home")) : undefined, image, cpus, memory,
       pidsLimit, timeoutSeconds: positive(stringOption(o, "timeout", String(task.timeout)), "Timeout"), runawayGuard, autoCompactLimit: limit,
       dockerBin: stringOption(o, "docker-bin"), bunBinary: stringOption(o, "bun-bin") || undefined,
-      currentLauncher: mekugi ? comparison === "codex-mekugi-grok" ? "grok" : "mekugi" : "codex",
+      currentLauncher: mekugi ? "mekugi" : "codex",
       mekugiSource: mekugi && !o["mekugi-build"] ? stringOption(o, "mekugi-source") : undefined,
       mekugiBinary: mekugi && !o["mekugi-build"] ? stringOption(o, "mekugi-bin") : undefined,
       mekugiBuild: stringOption(o, "mekugi-build") || undefined, mekugiFlags: mekugi ? flags : [],
-      grokBinary: comparison === "codex-mekugi-grok" ? stringOption(o, "grok-bin") : undefined,
       protectMekugi: o["protect-mekugi"] === true, reviewTreatment: stringOption(o, "review-treatment") || undefined,
       networkPolicy: o["network-policy"] ? parseNetworkPolicyMode(stringOption(o, "network-policy")) : undefined,
       egressAllowlist: o["egress-allowlist"] ? parseEgressAllowlist(stringOption(o, "egress-allowlist")) : undefined,
       outputParent: stringOption(o, "output-parent") || undefined,
     },
-    count, order, importArms, evaluation, docker: stringOption(o, "docker-bin"), auth: stringOption(o, "auth-file"), grokAuth: stringOption(o, "grok-auth-file"), prepareOnly: o["prepare-only"] === true,
+    count, order, importArms, evaluation, docker: stringOption(o, "docker-bin"), auth: stringOption(o, "auth-file"), prepareOnly: o["prepare-only"] === true,
   };
 }
 
@@ -267,8 +262,8 @@ export async function runLaunch(o: CliOptions): Promise<string> {
     controller.signal.throwIfAborted();
     if (!config.prepareOnly) {
       progress("Starting preflight, agents, grading, and reporting");
-      if (config.count > 1) await runTrials({ directory, authFile: config.auth, grokAuthFile: config.grokAuth, dockerBin: config.docker, signal: controller.signal });
-      else await runBenchmark({ runDir: directory, importArms: config.importArms, authFile: config.auth, grokAuthFile: config.grokAuth, dockerBin: config.docker, signal: controller.signal });
+      if (config.count > 1) await runTrials({ directory, authFile: config.auth, dockerBin: config.docker, signal: controller.signal });
+      else await runBenchmark({ runDir: directory, importArms: config.importArms, authFile: config.auth, dockerBin: config.docker, signal: controller.signal });
     }
     controller.signal.throwIfAborted();
     return directory;

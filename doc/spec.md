@@ -27,7 +27,6 @@ resources, Mekugi behavior, parallel-work instructions, and setup-skill selectio
 | `setup-commits` | Two committed setup revisions with shared pinned binaries and the same launcher. |
 | `custom` | Two or more independently selected Codex/Mekugi arms with Stock, committed, or tracked-worktree guidance. |
 | `duplicate-output` | The same Mekugi setup with duplicate-output projection off versus on. |
-| `codex-mekugi-grok` | Minimal Codex through Mekugi on Grok versus the Grok CLI, without the current-home tool store. |
 
 Imported arms retain their original implementations, measurements, and setup identities.
 By default (`--evaluation-mode reuse`), fresh candidates adapt a selected imported arm's
@@ -105,8 +104,8 @@ The [launch catalog](../launch.ts) owns task choices and defaults:
 - **Reasoning effort**: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, and
   `ultra` (usability depends on provider/model support). GPT-6.3 Astra does not support
   `none` or `minimal`. Defaults are `medium` for NVM,
-  Gin, Flask, and Express; `xhigh` for skills-manager, sqlite-utils, and
-  `mekugi-source-tools`; and `high` for `codex-mekugi-grok`. Override with
+  Gin, Flask, and Express; and `xhigh` for skills-manager, sqlite-utils, and
+  `mekugi-source-tools`. Override with
   `--reasoning-effort`.
 - **Compaction and parallel work**: `stock-mekugi` accepts a shared
   `--auto-compact-limit N` (other comparisons reject the shared option); compaction
@@ -115,21 +114,6 @@ The [launch catalog](../launch.ts) owns task choices and defaults:
   coordination, integration, and validation instructions to the candidate prompt without
   altering trial scheduling or host guidance. Mentor options are unsupported; saved
   mentor runs remain readable only via their existing reports.
-
-## Stock Codex plus Mekugi versus Grok CLI
-
-`codex-mekugi-grok` compares Mekugi routing to `grok:grok-4.7` with headless Grok CLI
-on `grok-4.7`. Both arms use minimal generated configuration, default service tier, and
-`high` reasoning unless overridden, without current-home guidance or tools. Supply
-`--grok-bin` and a private `--grok-auth-file` for both homes.
-This comparison requires a Mekugi build with built-in Grok OAuth routing. Recent
-Mekugi versions require a custom Responses profile for third-party providers;
-that route is not equivalent to this comparison and preflight rejects it.
-
-Grok's session `usage.json` supplies Arm B accounting; Codex JSONL supplies Arm A
-accounting. Grok session estimates use base rates and exclude unknown request-level
-long-context premiums, retaining provider totals separately. Matched events supply
-command timing. This is not a current-home direct-Codex comparison.
 
 ## Historical journal compaction evidence
 
@@ -174,7 +158,7 @@ checkout.
   if the pinned launcher cannot honor it.
 - **Retained ANSI styling**: Older runs may record `--ansi-faint`. Headless
   launches ignore it, and new configurations do not accept it.
-- **Rejected flags**: mode, journal, recovery, mentor, explore-filter, and `--grok`
+- **Rejected flags**: mode, journal, recovery, mentor, and explore-filter
   flags (comparison selection owns routing; export destinations, credentials, and
   runtime configuration are benchmark-owned). Settings never rewrite the host.
 - **Captures and usage**: Per-runtime sanitized captures and metrics form a retained

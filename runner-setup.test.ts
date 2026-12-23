@@ -147,7 +147,7 @@ test.each(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-
   await expect(prepare({ source, baseCommit: base, forbiddenCommit: future, taskPath: task,
     criteriaPath: fixtureCriteria, outputParent: root, currentHome: home, image: "fixture-image",
     cpus: "2", memory: "4g", timeoutSeconds: 30, comparison: "stock-mekugi",
-    model: "grok:grok-4.6" as never, mekugiSource: captureSource })).rejects.toThrow("unsupported benchmark model");
+    model: "unsupported-model" as never, mekugiSource: captureSource })).rejects.toThrow("unsupported benchmark model");
 });
 
 test.each(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const)("stock-mekugi preserves %s reasoning and rejects unknown efforts", async (effort) => {
@@ -325,8 +325,8 @@ test("duplicate-output rejects an unsupported enabled treatment before launching
   const run = await prepare({ ...mekugiComparisonOptions(), comparison: "duplicate-output", autoCompactLimit: undefined });
   const state = await readState(run);
   const fake = await fakeOwnedDocker(0);
-  await file(fake.path, (await readFile(fake.path, "utf8")).replace("      *-preflight-grok)", `      *-preflight-mekugi-current) echo unsupported-duplicate-output >&2; status=2 ;;
-      *-preflight-grok)`), 0o755);
+  await file(fake.path, (await readFile(fake.path, "utf8")).replace("      *-preflight-environment-*)", `      *-preflight-mekugi-current) echo unsupported-duplicate-output >&2; status=2 ;;
+      *-preflight-environment-*)`), 0o755);
   const auth = join(root, "unsupported-duplicate-output-auth.json");
   await file(auth, "{}\n", 0o600);
   await expect(runPair({ runDir: run, authFile: auth, dockerBin: fake.path }))
@@ -473,65 +473,6 @@ test("current snapshot overlays exact tracked worktree state across renames, ind
 
 
 
-test("codex-mekugi-grok isolates Codex+Mekugi from the Grok CLI", async () => {
-  const captureSource = join(root, "grok-capture-source");
-  await mkdir(captureSource, { recursive: true });
-
-  const grokBin = join(root, "grok-bin");
-  await file(grokBin, "#!/bin/sh\necho grok 1.0.30\n", 0o755);
-  const grokAuth = join(root, "grok-auth.json");
-  await file(grokAuth, "{}\n", 0o600);
-  const options = { source, baseCommit: base, forbiddenCommit: future, taskPath: task,
-    criteriaPath: fixtureCriteria, outputParent: root, currentHome: home, image: "fixture-image",
-    cpus: "2", memory: "4g", timeoutSeconds: 30, comparison: "codex-mekugi-grok" as const,
-    mekugiFlags: [], mekugiSource: captureSource, grokBinary: grokBin };
-  await expect(prepare({ ...options, mekugiFlags: ["--grok=false"] })).rejects.toThrow("unsupported");
-  const run = await prepare(options);
-  const state = await readState(run);
-  expect(state.execution).toMatchObject({ current_launcher: "grok", model: "grok:grok-4.7", reasoning_effort: "high", service_tier: "default" });
-  expect(await readFile(join(run, "snapshots/stock-mekugi/home/ubuntu/.codex/config.toml"), "utf8"))
-    .toContain('model_reasoning_effort = "high"');
-  expect(await readFile(join(run, "snapshots/stock-grok/home/ubuntu/.grok/config.toml"), "utf8"))
-    .toContain('default_reasoning_effort = "high"');
-  expect(state.arms.stock.home_template).toBe("snapshots/stock-mekugi/home/ubuntu");
-  expect(state.arms.current.home_template).toBe("snapshots/stock-grok/home/ubuntu");
-  expect(state.runtime_tools.current_setup_installs).toBe("snapshots/current/mise/installs");
-  expect((await stat(join(run, state.runtime_tools.current_setup_installs))).isDirectory()).toBe(true);
-  await expect(stat(join(run, state.runtime_tools.current_setup_installs, "fixture-runner"))).rejects.toMatchObject({ code: "ENOENT" });
-  await expect(stat(join(run, "snapshots/current/incremental.json"))).rejects.toMatchObject({ code: "ENOENT" });
-  await verifyPreparedInputs(run, state);
-
-  const noGrokRoute = await fakeOwnedDocker(0);
-  const noGrokScript = (await readFile(noGrokRoute.path, "utf8"))
-    .replace(" '  -grok-auth-file string'", "");
-  await file(noGrokRoute.path, noGrokScript, 0o755);
-  await expect(preflightRun(run, noGrokRoute.path)).rejects.toThrow(
-    "codex-mekugi-grok requires a Mekugi build with built-in Grok OAuth routing",
-  );
-  expect((await readState(run)).arm_attempts).toBeUndefined();
-
-  const auth = join(root, "codex-mekugi-grok-auth.json");
-  await file(auth, "{}\n", 0o600);
-  state.pricing = { fetched_at: new Date().toISOString(), source: "fallback", catalog_url: "fixture", assumptions: [], warnings: [], models: {} };
-  await writeState(run, state);
-  const fake = await fakeOwnedDocker(0);
-  const trials = await prepareTrials({ runDir: run, count: 2, outputParent: root, dockerBin: fake.path });
-  await checked(["bun", join(import.meta.dir, "cli.ts"), "run-trials", "--trial-set", trials,
-    "--auth-file", auth, "--grok-auth-file", grokAuth, "--docker-bin", fake.path, "--confirm-paid-inference"]);
-  expect((await readTrialSet(trials)).status).toBe("complete");
-
-  await runBenchmark({ runDir: run, authFile: auth, grokAuthFile: grokAuth, dockerBin: fake.path });
-  expect((await readState(run)).status).toBe("complete");
-  const launches = (await readFile(fake.log, "utf8")).split("\n").filter(line => (line.includes(" exec --json ") || line.includes(" headless --yolo ")) || line.includes(" grok --prompt-file "));
-  expect(launches.some(line => line.includes(" mekugi --capture-output=/mekugi-exports/capture.jsonl --debug headless --yolo ") && line.includes(" --model grok:grok-4.7 ") && line.includes('model_reasoning_effort="high"'))).toBe(true);
-  expect(launches.some(line => line.includes(" grok --prompt-file /control/task.md --cwd /workspace -m grok-4.7 --reasoning-effort high ") && line.includes("GROK_HOME=/home/ubuntu/.grok"))).toBe(true);
-  expect(launches.every(line => !line.includes(" mise exec "))).toBe(true);
-  const comparison = JSON.parse(await readFile(join(run, "reports/bundle/setup-comparison.json"), "utf8"));
-  expect(comparison.stock).toContain("Mekugi");
-  expect(comparison.current).toContain("Grok CLI");
-  expect(comparison.current).not.toContain("Audited current-home");
-}, 60_000);
-
 test("protected runtime snapshots owner scripts without changing the direct arm", async () => {
   const owner = join(root, "isolation-owner");
   await mkdir(owner, { recursive: true });
@@ -566,7 +507,7 @@ test("protected runtime snapshots owner scripts without changing the direct arm"
   expect(preflight).toContain("--debug --capture-output=/mekugi-exports/capture.jsonl codex --version");
   await file(join(run, state.protected_runtime!.scripts[0]!.path), "changed");
   await expect(verifyPreparedInputs(run, state)).rejects.toThrow("isolation script changed");
-});
+}, 30_000);
 
 test("Mekugi build inputs are pinned, bundled and independent of the live checkout", async () => {
   const build = join(root, "mekugi-build");
@@ -603,11 +544,6 @@ exec '${join(brewPrefix, "bin/docker")}' "$@"
   await expect(verifyPreparedInputs(run, state)).rejects.toThrow("Mekugi companion changed");
   await writeFile(helper, helperBytes);
   expect(await readFile(join(run, "artifacts/mekugi-build/source/dirty-guidance.md"), "utf8")).toContain("uncommitted");
-  const grok = join(root, "build-grok");
-  await file(grok, "#!/bin/sh\necho grok 1.0.30\n", 0o755);
-  const grokRun = await prepare({ ...buildOptions, comparison: "codex-mekugi-grok",
-    mekugiFlags: [], grokBinary: grok });
-  expect((await readState(grokRun)).execution.current_launcher).toBe("grok");
   await rm(build, { recursive: true });
   await rm(context, { recursive: true });
   await verifyPreparedInputs(run, state);

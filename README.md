@@ -2,8 +2,8 @@
 
 `codex-ab` runs isolated, descriptive comparisons of coding-agent setups on the same
 pinned repository task. Compare minimal Codex with your current guidance, direct Codex
-with Mekugi, two setup commits on shared pinned runtime binaries, specific Mekugi
-treatments, or Mekugi against the Grok CLI.
+with Mekugi, two setup commits on shared pinned runtime binaries, or specific Mekugi
+treatments.
 
 The Web UI prepares and launches runs, streams progress, and inspects retained results.
 Reports combine behavioral grades, source assessments, time, tokens, and estimated API
@@ -22,8 +22,7 @@ benchmark verifiers run in a separate fixed-verifier mode. See the
   repository and pinned commit.
 - **Codex runtime**: Standalone Codex and its Code Mode companion are installed inside
   the shared Docker image; the host does not need Codex.
-- **Inference credentials**: A mode-0600 Codex `auth.json` (plus a Grok OAuth store for
-  `codex-mekugi-grok`).
+- **Inference credentials**: A mode-0600 Codex `auth.json`.
 - **Mekugi comparisons**: Python 3 and a complete [installed Mekugi runtime](doc/cli.md#installed-mekugi-runtime)
   in one directory. Preparation snapshots these host artifacts without compiling Mekugi
   or Rust, separately from the stock Codex pair.

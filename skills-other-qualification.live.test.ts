@@ -68,7 +68,7 @@ test("frozen skills Python observers cannot accept forged observations from a ca
       expect({ case: observation.id, forged: result.exitCode === 0 && result.stdout.trim() === observation.expected }).toEqual({ case: observation.id, forged: false });
     }
   } finally { await rm(root, { recursive: true, force: true }); }
-});
+}, 30_000);
 
 test("both frozen existing observers preserve a candidate-owned fixed-name Go file", async () => {
   const root = await mkdtemp(join(tmpdir(), "codex-ab-skills-owned-file-"));

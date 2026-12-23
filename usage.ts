@@ -1,15 +1,13 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { createSessionDiagnostics, sessionDiagnostics, type SessionDiagnostics } from "./diagnostics";
+import { createSessionDiagnostics, type SessionDiagnostics } from "./diagnostics";
 import { journalEvidence } from "./journal";
 import { mekugiMetricRuntimes, NATIVE_RESPONSE_METHOD, providerAttemptUsage, validCounter } from "./provider-usage";
 import { evidenceLines, rolloutPaths } from "./rollout-evidence";
 
 const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
 const OPENROUTER_TIMEOUT_MS = 8_000;
-const GROK_LONG_CONTEXT_TOKENS = 200_000;
-const GROK_USD_TICKS_PER_DOLLAR = 10_000_000_000;
 const LONG_CONTEXT_TOKENS = 272_000;
 
 export const USAGE_KEYS = [
@@ -63,7 +61,7 @@ export interface CostComponents {
 export interface AgentUsage {
   model: string;
   thread_id: string;
-  method: "token_usage_record" | "token_count.total_token_usage (request-cost approximation)" | "grok_usage.session (provider-recorded cost)" | "grok_usage.session (list-price estimate)" | "mekugi_capture.provider_attempts" | typeof NATIVE_RESPONSE_METHOD;
+  method: "token_usage_record" | "token_count.total_token_usage (request-cost approximation)" | "mekugi_capture.provider_attempts" | typeof NATIVE_RESPONSE_METHOD;
   usage: Usage;
   estimated_api_usd: number | null;
   recorded_api_usd?: number | null;
@@ -156,10 +154,6 @@ const FALLBACK_USD_PER_MILLION: Record<string, {
   "gpt-5.6-sol": { prompt: 4, completion: 20, input_cache_read: 0.4, input_cache_write: 5, long_prompt: 8, long_completion: 30, long_input_cache_read: 0.8, long_input_cache_write: 10 },
   "gpt-5.6-terra": { prompt: 2, completion: 12, input_cache_read: 0.2, input_cache_write: 2.5, long_prompt: 4, long_completion: 18, long_input_cache_read: 0.4, long_input_cache_write: 5 },
   "gpt-5.6-luna": { prompt: 0.2, completion: 1.2, input_cache_read: 0.02, input_cache_write: 0.25, long_prompt: 0.4, long_completion: 1.8, long_input_cache_read: 0.04, long_input_cache_write: 0.5 },
-  "grok-4.6": { prompt: 2, completion: 6, input_cache_read: 0.5, long_prompt: 4, long_completion: 12, long_input_cache_read: 1 },
-  "grok:grok-4.6": { prompt: 2, completion: 6, input_cache_read: 0.5, long_prompt: 4, long_completion: 12, long_input_cache_read: 1 },
-  "grok-4.7": { prompt: 1.6, completion: 4.8, input_cache_read: 0.4, long_prompt: 3.2, long_completion: 9.6, long_input_cache_read: 0.8 },
-  "grok:grok-4.7": { prompt: 1.6, completion: 4.8, input_cache_read: 0.4, long_prompt: 3.2, long_completion: 9.6, long_input_cache_read: 0.8 },
 };
 
 function emptyUsage(): Usage {
@@ -217,8 +211,8 @@ function fallbackPricing(model: string, rates: (typeof FALLBACK_USD_PER_MILLION)
   const overrides: PriceOverride[] = [];
   if (rates.long_prompt !== undefined) {
     overrides.push({
-      min_prompt_tokens: model.includes("grok-4.") ? GROK_LONG_CONTEXT_TOKENS : LONG_CONTEXT_TOKENS,
-      min_prompt_tokens_exclusive: !model.includes("grok-4."),
+      min_prompt_tokens: LONG_CONTEXT_TOKENS,
+      min_prompt_tokens_exclusive: true,
       prompt: perToken(rates.long_prompt),
       completion: perToken(rates.long_completion!),
       input_cache_read: perToken(rates.long_input_cache_read!),
@@ -319,7 +313,7 @@ export async function fetchPricing(): Promise<PricingSnapshot> {
     catalog_url: OPENROUTER_MODELS_URL,
     assumptions: [
       "Prices are public list API rates in USD per token, not ChatGPT or Codex subscription rates.",
-      "Each request selects its own long-context tier; OpenRouter overrides apply strictly above min_prompt_tokens, embedded OpenAI fallback tiers apply strictly above 272000 input tokens, and the Grok fallback tier applies at or above 200000 input tokens.",
+      "Each request selects its own long-context tier; OpenRouter overrides apply strictly above min_prompt_tokens, and embedded OpenAI fallback tiers apply strictly above 272000 input tokens.",
       "Input includes cached input, cache writes are billed separately, and reasoning is already a subset of output.",
       "OpenRouter values take precedence when an exact model slug is available; embedded stock rates are the fallback.",
       "A missing price remains null; an explicit zero is retained as a known zero rate.",
@@ -363,10 +357,7 @@ function durationSeconds(value: unknown): number | null {
 
 function ratesFor(pricing: PricingSnapshot, model: string): ModelPricing | null {
   const normalized = model.trim().toLowerCase();
-  const withoutProvider = normalized.replace(/^grok:/, "");
-  const withoutBuildAlias = withoutProvider.replace(/^(grok-4\.[67])-build$/, "$1");
-  return pricing.models[normalized] ?? pricing.models[modelSlug(normalized)]
-    ?? pricing.models[withoutProvider] ?? pricing.models[withoutBuildAlias] ?? null;
+  return pricing.models[normalized] ?? pricing.models[modelSlug(normalized)] ?? null;
 }
 
 function requestCost(usage: Usage, rates: ModelPricing): CostComponents {
@@ -868,169 +859,3 @@ export async function meterRollouts(codexHome: string, pricing: PricingSnapshot,
   };
 }
 
-async function grokTiming(directory: string, threadId: string): Promise<{ seconds: number | null; session?: SessionDiagnostics }> {
-  let events: JsonObject[];
-  try {
-    const lines = (await readFile(join(directory, "events.jsonl"), "utf8")).split("\n").filter(line => line.trim());
-    events = lines.map(line => JSON.parse(line) as JsonObject);
-    if (!events.length || events.some(event => !isObject(event))) return { seconds: null };
-  } catch { return { seconds: null }; }
-  const starts = new Map<string, number>();
-  const completions = new Map<string, number>();
-  const trace: JsonObject[] = [];
-  const completed = new Map<string, string>();
-  let seconds = 0;
-  let valid = true;
-  for (const event of events) {
-    if (event.type !== "tool_started" && event.type !== "tool_completed") continue;
-    if (typeof event.tool_name !== "string") { valid = false; continue; }
-    const name = event.tool_name;
-    if (event.type === "tool_started") {
-      starts.set(name, (starts.get(name) ?? 0) + 1);
-      continue;
-    }
-    const id = event.tool_call_id;
-    if (typeof id !== "string") { valid = false; continue; }
-    const serialized = JSON.stringify(event);
-    if (completed.has(id)) { if (completed.get(id) !== serialized) valid = false; continue; }
-    completed.set(id, serialized);
-    completions.set(name, (completions.get(name) ?? 0) + 1);
-    const duration = event.duration_ms;
-    if (typeof duration !== "number" || !Number.isFinite(duration) || duration < 0) { valid = false; continue; }
-    if (name === "run_terminal_command") seconds += duration / 1000;
-    const end = typeof event.ts === "string" ? Date.parse(event.ts) : NaN;
-    trace.push({ type: "response_item", timestamp: Number.isFinite(end) ? new Date(end - duration).toISOString() : null,
-      payload: { type: "function_call", call_id: id, name } });
-    trace.push({ type: "response_item", timestamp: event.ts,
-      payload: { type: "function_call_output", call_id: id } });
-  }
-  // Grok starts carry no call ID. Reconcile counts, but use completion durations
-  // for spans rather than guessing start/completion pairing under concurrency.
-  for (const name of new Set([...starts.keys(), ...completions.keys()])) {
-    if (starts.get(name) !== completions.get(name)) valid = false;
-  }
-  const session = sessionDiagnostics(threadId, trace, join(directory, "events.jsonl"));
-  session.tool_timing_complete &&= valid;
-  return { seconds: valid ? seconds : null, session };
-}
-
-export async function meterGrokHome(grokHome: string, pricing: PricingSnapshot): Promise<MeteredRollouts> {
-  const warnings = [...pricing.warnings];
-  const usagePath = join(grokHome, "sessions");
-  const sessions: SessionDiagnostics[] = [];
-  let commandSeconds: number | null = 0;
-  const agents: AgentUsage[] = [];
-  const totals = emptyUsage();
-  let estimatedTotal: number | null = 0;
-  let complete = true;
-  let observationsValid = true;
-  let approximatePricing = false;
-  let allSingleRequests = true;
-  let found = false;
-  const markIncomplete = (warning: string, invalidObservation = true): void => {
-    warnings.push(warning);
-    complete = false;
-    estimatedTotal = null;
-    if (invalidObservation) observationsValid = false;
-  };
-  const visit = async (directory: string): Promise<void> => {
-    let entries;
-    try { entries = await readdir(directory, { withFileTypes: true }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
-    }
-    for (const entry of entries) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) await visit(path);
-      else if (entry.isFile() && entry.name === "usage.json") {
-        found = true;
-        let parsed: unknown;
-        try { parsed = JSON.parse(await readFile(path, "utf8")); }
-        catch (error) {
-          markIncomplete(`${path}: cannot parse Grok usage (${error instanceof Error ? error.message : String(error)})`);
-          continue;
-        }
-        if (!isObject(parsed) || !isObject(parsed.session)) {
-          markIncomplete(`${path}: Grok usage.json has no session totals`);
-          continue;
-        }
-        const session = parsed.session;
-        const threadId = typeof parsed.sessionId === "string" ? parsed.sessionId : directory;
-        const timing = await grokTiming(directory, threadId);
-        if (timing.session) sessions.push(timing.session);
-        if (timing.seconds === null) {
-          commandSeconds = null;
-          warnings.push(`${path}: Grok command timing is unavailable or incomplete in events.jsonl`);
-        } else if (commandSeconds !== null) commandSeconds += timing.seconds;
-        const model = typeof session.primaryModelId === "string" && session.primaryModelId ? session.primaryModelId : "unknown";
-        const fields = { input_tokens: session.inputTokens, cached_input_tokens: session.cachedReadTokens,
-          cache_write_input_tokens: session.cacheCreationTokens, output_tokens: session.outputTokens,
-          reasoning_output_tokens: session.reasoningTokens, total_tokens: session.totalTokens };
-        // Validate shared scalar invariants without importing Codex's total-token equation.
-        if (Object.values(fields).some(value => !validCounter(value))
-          || Number(fields.cached_input_tokens) > Number(fields.input_tokens)
-          || Number(fields.reasoning_output_tokens) > Number(fields.output_tokens)) {
-          markIncomplete(`${path}: Grok usage totals are incomplete or invalid`);
-          continue;
-        }
-        const usage = fields as Usage;
-        const modelCalls = validCounter(session.modelCalls) ? session.modelCalls : null;
-        if (modelCalls === null || modelCalls === 0 && USAGE_KEYS.some(key => usage[key] !== 0)) {
-          markIncomplete(`${path}: Grok modelCalls is missing or inconsistent`);
-        }
-        allSingleRequests &&= modelCalls === 1;
-        const emptyCosts: CostComponents = {
-          uncached_input_usd: null, cached_input_usd: null, cache_write_input_usd: null, output_usd: null,
-        };
-        let costs = emptyCosts;
-        let estimated: number | null = null;
-        let method: AgentUsage["method"];
-        const recordedTicks = typeof session.costUsdTicks === "number" && Number.isSafeInteger(session.costUsdTicks)
-          && session.costUsdTicks >= 0 && session.costIsPartial !== true ? session.costUsdTicks : null;
-        method = "grok_usage.session (list-price estimate)";
-        const rates = ratesFor(pricing, model);
-        if (!rates) {
-          markIncomplete(`${path}: no API price for Grok model ${model}`, false);
-        } else {
-          // Session totals are not a single prompt. Without request usage, quote base rates
-          // explicitly rather than activating a long-context tier on the cumulative total.
-          const aggregate = modelCalls !== 1;
-          if (aggregate && rates.overrides.length > 0) {
-            approximatePricing = true;
-            warnings.push(`${path}: Grok list-price estimate uses base rates; request-level long-context tiers cannot be reconstructed from session totals`);
-          }
-          costs = requestCost(usage, aggregate ? { ...rates, overrides: [] } : rates);
-          estimated = totalCost(costs);
-          if (estimated === null) markIncomplete(`${path}: required Grok API price component is missing`, false);
-        }
-        agents.push({
-          model,
-          thread_id: threadId,
-          method,
-          recorded_api_usd: recordedTicks === null ? null : recordedTicks / GROK_USD_TICKS_PER_DOLLAR,
-          usage,
-          estimated_api_usd: estimated,
-          request_count: modelCalls,
-          mean_input_tokens: modelCalls !== null && modelCalls > 0 ? usage.input_tokens / modelCalls : null,
-          max_input_tokens: modelCalls === 1 ? usage.input_tokens : null,
-          cost_components: costs,
-        });
-        addUsage(totals, usage);
-        if (estimated === null) estimatedTotal = null;
-        else if (estimatedTotal !== null) estimatedTotal += estimated;
-      }
-    }
-  };
-  try { await visit(usagePath); }
-  catch (error) {
-    markIncomplete(`cannot enumerate Grok usage: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (!found) markIncomplete("no readable Grok usage.json found");
-  return { measurement_schema: "codex-ab.usage.v2",
-    observation_validity: !agents.length ? "unavailable" : observationsValid ? "valid" : "partial",
-    request_coverage: !agents.length ? "unavailable" : observationsValid ? "unverified" : "partial",
-    pricing_precision: estimatedTotal === null ? "unavailable" : approximatePricing ? "approximate" : allSingleRequests ? "per-request" : "aggregate-flat-rate",
-    coverage_basis: "Grok session totals do not independently prove that all billable attempts were retained.",
-    agents, sessions, totals: { ...totals, estimated_api_usd: estimatedTotal, command_seconds: found ? commandSeconds : null }, warnings: [...new Set(warnings)], complete };
-}

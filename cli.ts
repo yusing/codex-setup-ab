@@ -84,7 +84,7 @@ Prepare options:
   --review-treatment DIR  four-file reviewer overlay applied only to the current snapshot
   --arm-settings JSON  per-arm model, reasoning, resources, Mekugi flags and setup skills
   --arms JSON          ordered custom launcher/setup configurations
-  --comparison NAME    stock-current (default), custom, setup-commits, same-setup, stock-mekugi, codex-mekugi-grok, or duplicate-output
+  --comparison NAME    stock-current (default), custom, setup-commits, same-setup, stock-mekugi, or duplicate-output
   --auto-compact-limit N shared positive token limit for both stock-mekugi arms
   --mekugi-flags JSON   explicit Mekugi --flag=value array, before codex
   --protect-mekugi      protect B's capture/runtime; A retains direct provider networking
@@ -92,7 +92,6 @@ Prepare options:
   --mekugi-source DIR   select Mekugi export validation; runner bundles validators
   --current-launcher N  codex (default; same-setup uses mekugi) or mekugi
   --mekugi-bin FILE     Mekugi executable used by --current-launcher mekugi
-  --grok-bin FILE       Grok executable used by --comparison codex-mekugi-grok
   --bun-bin FILE        host Bun 1.4+ executable recorded as preparation provenance
   --image NAME          prebuilt bare-Codex image (default codex-ab:0.1.0)
   --timeout SECONDS     per agent and judge launch (default 1800)
@@ -106,7 +105,6 @@ Prepare options:
   --egress-allowlist H  comma-separated hostnames added to the closed-book provider allowlist
 
 Run/judge options (run includes automatic source assessment and reporting):
-  --grok-auth-file FILE Grok OAuth store copied privately into isolated homes
   --auth-file FILE      auth copied privately into isolated homes
   --docker-bin FILE     Docker-compatible fixture or executable
   --arms JSON           custom composition: [{"launcher":"codex","setup_commit":"HEAD"}, ...]
@@ -222,7 +220,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       codexProfile: o["codex-profile"] as string | undefined,
       model: o.model as import("./types").BenchmarkModel | undefined,
       parallelWork: o["parallel-work"] === true,
-      reasoningEffort: string(o, "reasoning-effort", o.comparison === "codex-mekugi-grok" ? "high" : "medium") as import("./types").ReasoningEffort,
+      reasoningEffort: string(o, "reasoning-effort", "medium") as import("./types").ReasoningEffort,
       source: string(o, "source", ""), baseCommit: string(o, "base", ""),
       forbiddenCommit: string(o, "forbidden", ""), taskPath: string(o, "task", ""),
       taskPackPath: o["task-pack"] as string | undefined,
@@ -240,7 +238,6 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       mekugiBuild: o["mekugi-build"] as string | undefined,
       mekugiSource: o["mekugi-source"] as string | undefined,
       mekugiBinary: o["mekugi-bin"] as string | undefined,
-      grokBinary: o["grok-bin"] as string | undefined,
       currentHome: string(o, "current-home", homedir()), runtimeHome: o["runtime-home"] as string | undefined, image: string(o, "image", "codex-ab:0.1.0"),
       cpus: string(o, "cpus", "2"), memory: string(o, "memory", "4g"), pidsLimit, timeoutSeconds: timeout, runawayGuard,
       dockerBin: o["docker-bin"] as string | undefined,
@@ -313,7 +310,6 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     if (o["confirm-paid-inference"] !== true) throw new Error("run-trials launches model inference; pass --confirm-paid-inference to confirm intentional execution");
     process.stdout.write(`${await runTrials({ directory: string(o, "trial-set"),
       authFile: string(o, "auth-file", join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "auth.json")),
-      grokAuthFile: o["grok-auth-file"] as string | undefined,
       dockerBin: o["docker-bin"] as string | undefined })}\n`);
     return 0;
   }
@@ -335,7 +331,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     if (command === "run") {
       const arm = o.arm === undefined ? undefined : string(o, "arm");
 
-      await runBenchmark({ runDir, authFile: auth, grokAuthFile: o["grok-auth-file"] as string | undefined, dockerBin: o["docker-bin"] as string | undefined, arm,
+      await runBenchmark({ runDir, authFile: auth, dockerBin: o["docker-bin"] as string | undefined, arm,
         importArms: o["import-arms"] ? parseArmImports(JSON.parse(String(o["import-arms"]))) : undefined,
         evaluationMode: o["evaluation-mode"] as string | undefined,
         evaluationBaselines: o["evaluation-baselines"] ? JSON.parse(String(o["evaluation-baselines"])) : undefined,

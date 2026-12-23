@@ -17,7 +17,7 @@ Repository: [yusing/skills-mgr](https://github.com/yusing/skills-mgr).
 - Cutoffs verified October 29, 2026: [`gpt-6-astra`](https://developers.openai.com/api/docs/models/gpt-6-astra)
   and [`gpt-6.1-sol`](https://developers.openai.com/api/docs/models/gpt-6.1-sol)
   both disclose April 30, 2026. This baseline is later than both cutoffs.
-  Other models, including the Grok preset, need their own verified cutoff before
+  Other models need their own verified cutoff before
   describing their comparison as post-cutoff.
 
 Preparation gives candidates only the baseline history. The reference commits,
@@ -79,8 +79,8 @@ independent Mekugi runtime source defaults to `$HOME/projects/mekugi`. See
 other presets and [portable task packs](../../doc/cli.md#portable-task-packs) for
 direct manifest preparation.
 
-Existing defaults remain a 7200-second candidate limit and `xhigh` reasoning
-(`high` for the Grok preset). Explicit reasoning and timeout overrides remain
+Existing defaults remain a 7200-second candidate limit and `xhigh` reasoning.
+Explicit reasoning and timeout overrides remain
 available. Compaction is Codex-owned; the time limit guarantees neither a long
 run nor a compaction event. Record observed resets separately from workload intent.
 

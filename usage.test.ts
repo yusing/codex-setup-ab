@@ -8,7 +8,6 @@ import {
   costRankingEligible,
   embeddedFallbackPricing,
   fetchPricing,
-  meterGrokHome,
   meterRollouts,
   readMekugiNativeCost,
   type MeteredRollouts,
@@ -407,116 +406,11 @@ test("fetchPricing falls back with exact stock rates and serializable provenance
     expect(snapshot.models["gpt-5.6-sol"].completion).toBe(20 / 1_000_000);
     expect(snapshot.models["gpt-5.6-terra"].overrides[0].min_prompt_tokens).toBe(272_000);
     expect(snapshot.models["gpt-5.6-luna"].input_cache_write).toBe(0.25 / 1_000_000);
-    expect(snapshot.models["grok-4.7"].prompt).toBe(1.6 / 1_000_000);
-    expect(snapshot.models["grok:grok-4.7"].completion).toBe(4.8 / 1_000_000);
-    expect(snapshot.models["grok-4.7"].overrides[0]).toMatchObject({
-      min_prompt_tokens: 200_000, min_prompt_tokens_exclusive: false,
-      prompt: 3.2 / 1_000_000, completion: 9.6 / 1_000_000, input_cache_read: 0.8 / 1_000_000,
-    });
     expect(snapshot.warnings.join("\n")).toContain("offline for test");
     expect(() => JSON.stringify(snapshot)).not.toThrow();
   } finally {
     globalThis.fetch = originalFetch;
   }
-});
-
-test("meterGrokHome prices the current Grok build alias from aggregate usage", async () => {
-  const home = await mkdtemp(join(tmpdir(), "codex-ab-grok-usage-"));
-  await mkdir(join(home, "sessions/workspace/session"), { recursive: true });
-  await writeFile(join(home, "sessions/workspace/session/usage.json"), JSON.stringify({
-    sessionId: "grok-session",
-    session: { inputTokens: 100, outputTokens: 20, cachedReadTokens: 10, cacheCreationTokens: 0, reasoningTokens: 5, totalTokens: 120, modelCalls: 2, primaryModelId: "grok-4.7-build" },
-  }));
-  const result = await meterGrokHome(home, pricing({ "grok-4.7": {
-    model_id: "grok-4.7", source: "fallback:grok-4.7", prompt: 1.6 / 1_000_000, completion: 4.8 / 1_000_000, input_cache_read: 0.4 / 1_000_000, input_cache_write: null, overrides: [],
-  } }));
-  expect(result.complete).toBe(true);
-  expect(result.totals.input_tokens).toBe(100);
-  expect(result.totals.cached_input_tokens).toBe(10);
-  expect(result.totals.output_tokens).toBe(20);
-  expect(result.agents[0]?.model).toBe("grok-4.7-build");
-  expect(result.agents[0]?.max_input_tokens).toBeNull();
-  expect(result.agents[0]?.method).toBe("grok_usage.session (list-price estimate)");
-  expect(result.totals.estimated_api_usd).toBeCloseTo((90 * 1.6 + 10 * 0.4 + 20 * 4.8) / 1_000_000);
-});
-
-test("meterGrokHome retains provider cost while pricing aggregate tokens at base list rates", async () => {
-  const home = await mkdtemp(join(tmpdir(), "codex-ab-grok-provider-cost-"));
-  await mkdir(join(home, "sessions/workspace/session"), { recursive: true });
-  await writeFile(join(home, "sessions/workspace/session/usage.json"), JSON.stringify({
-    sessionId: "grok-provider-session",
-    session: { inputTokens: 250_000, outputTokens: 1_000, cachedReadTokens: 200_000, cacheCreationTokens: 0, reasoningTokens: 500, totalTokens: 251_000, modelCalls: 4, primaryModelId: "grok-4.6-build", costUsdTicks: 1_234_567_890 },
-  }));
-  const result = await meterGrokHome(home, pricing({ "grok-4.6": {
-    model_id: "grok-4.6", source: "fallback:grok-4.6", prompt: 2 / 1_000_000, completion: 6 / 1_000_000, input_cache_read: 0.5 / 1_000_000, input_cache_write: null,
-    overrides: [{ min_prompt_tokens: 200_000, min_prompt_tokens_exclusive: false, prompt: 4 / 1_000_000, completion: 12 / 1_000_000, input_cache_read: 1 / 1_000_000 }],
-  } }));
-  expect(result.complete).toBe(true);
-  expect(result.totals.estimated_api_usd).toBeCloseTo((50_000 * 2 + 200_000 * 0.5 + 1_000 * 6) / 1_000_000);
-  expect(result.agents[0]?.recorded_api_usd).toBeCloseTo(0.123456789);
-  expect(result.totals.command_seconds).toBeNull();
-  expect(result.agents[0]?.method).toBe("grok_usage.session (list-price estimate)");
-  expect(result.agents[0]?.max_input_tokens).toBeNull();
-  expect(result.agents[0]?.cost_components).toEqual({
-    uncached_input_usd: 50_000 * (2 / 1_000_000), cached_input_usd: 200_000 * (0.5 / 1_000_000), cache_write_input_usd: 0, output_usd: 0.006,
-  });
-  expect(result.warnings.join("\n")).toContain("request-level long-context tiers cannot be reconstructed");
-});
-
-test("meterGrokHome sums only matched terminal durations and deduplicates identical events", async () => {
-  const home = await mkdtemp(join(tmpdir(), "codex-ab-grok-timing-"));
-  temporaryHomes.push(home);
-  const session = join(home, "sessions/workspace/session");
-  await mkdir(session, { recursive: true });
-  await writeFile(join(session, "usage.json"), JSON.stringify({ sessionId: "timed", session: {
-    inputTokens: 10, outputTokens: 2, cachedReadTokens: 0, cacheCreationTokens: 0,
-    reasoningTokens: 0, totalTokens: 12, modelCalls: 1, primaryModelId: "grok-4.7-build",
-  } }));
-  const started = { type: "tool_started", tool_name: "run_terminal_command", ts: "2026-09-09T00:00:00.000Z" };
-  const completed = (id: string, duration_ms: number) => ({
-    type: "tool_completed", tool_name: "run_terminal_command", tool_call_id: id,
-    duration_ms, ts: "2026-09-09T00:00:01.000Z",
-  });
-  const done = completed("first", 1_250);
-  await writeFile(join(session, "events.jsonl"), [started, done, done,
-    started, completed("second", 750),
-  ].map(item => JSON.stringify(item)).join("\n") + "\n");
-  const prices = pricing({ "grok-4.7": rate({ model_id: "grok-4.7" }) });
-  const matched = await meterGrokHome(home, prices);
-  expect(matched.totals.command_seconds).toBe(2);
-  expect(matched.complete).toBe(true);
-  await writeFile(join(session, "events.jsonl"), [started, done, started]
-    .map(item => JSON.stringify(item)).join("\n") + "\n");
-  const incomplete = await meterGrokHome(home, prices);
-  expect(incomplete.totals.command_seconds).toBeNull();
-  expect(incomplete.warnings.join("\n")).toContain("command timing is unavailable or incomplete");
-});
-
-test("meterGrokHome marks an unpriced session incomplete", async () => {
-  const home = await mkdtemp(join(tmpdir(), "codex-ab-grok-unpriced-"));
-  await mkdir(join(home, "sessions/workspace/session"), { recursive: true });
-  await writeFile(join(home, "sessions/workspace/session/usage.json"), JSON.stringify({
-    sessionId: "grok-unpriced-session",
-    session: { inputTokens: 100, outputTokens: 20, cachedReadTokens: 10, cacheCreationTokens: 0, reasoningTokens: 5, totalTokens: 120, modelCalls: 2, primaryModelId: "unknown-grok" },
-  }));
-  const result = await meterGrokHome(home, pricing({}));
-  expect(result.complete).toBe(false);
-  expect(result.totals.estimated_api_usd).toBeNull();
-  expect(result.warnings.join("\n")).toContain("no API price for Grok model unknown-grok");
-});
-
-test.each([-20, 0.5, Number.MAX_SAFE_INTEGER + 1, Infinity, NaN])("rejects invalid Grok counters (%s) instead of producing a complete cost", async outputTokens => {
-  const home = await mkdtemp(join(tmpdir(), "codex-ab-invalid-grok-"));
-  temporaryHomes.push(home);
-  await mkdir(join(home, "sessions/one"), { recursive: true });
-  await writeFile(join(home, "sessions/one/usage.json"), JSON.stringify({ sessionId: "one", session: {
-    inputTokens: 100, cachedReadTokens: 0, cacheCreationTokens: 0, outputTokens, reasoningTokens: 0,
-    totalTokens: 100 + outputTokens, modelCalls: 1, primaryModelId: "test-model",
-  } }));
-  const result = await meterGrokHome(home, pricing({ "test-model": rate() }));
-  expect(result.complete).toBe(false);
-  expect(result.totals.estimated_api_usd).toBeNull();
-  expect(result.agents).toHaveLength(0);
 });
 
 test("a failed provider attempt with missing usage remains unknown", () => {

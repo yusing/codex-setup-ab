@@ -60,7 +60,7 @@ export async function prepareReevaluation(sourceDirectory: string, outputParent 
       if (exports) { paths.add(exports.validator.path); paths.add(exports.reader.path); }
     }
     for (const path of [source.runtime_tools.mekugi_source, source.runtime_tools.mekugi_exec_source,
-      source.runtime_tools.grok_source, source.runtime_tools.current_setup_mise_source]) {
+      source.runtime_tools.current_setup_mise_source]) {
       if (path && !isAbsolute(path)) paths.add(path);
     }
     for (const path of paths) {

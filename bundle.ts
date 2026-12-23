@@ -329,11 +329,6 @@ export async function collectBundle(runDirectory: string): Promise<string> {
     ? { stock: "Same current-home snapshot and Mekugi binary as B; duplicate-output projection off.", current: "Same current-home snapshot and Mekugi binary as A; duplicate-output projection on." }
     : state.comparison === "journal-compaction"
     ? { stock: "Same current-home snapshot and Mekugi binary as B; journal compaction off.", current: "Same current-home snapshot and Mekugi binary as A; journal compaction auto." }
-    : state.comparison === "codex-mekugi-grok"
-    ? {
-      stock: "Minimal generated Codex configuration plus the Mekugi launcher on grok:grok-4.7; no current-home guidance overlay.",
-      current: "Minimal generated Grok configuration plus the Grok CLI on grok-4.7; no current-home guidance overlay.",
-    }
     : state.comparison === "stock-mekugi"
       ? {
         stock: "Minimal generated Codex configuration; no current-home guidance overlay.",

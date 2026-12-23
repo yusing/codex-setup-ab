@@ -34,13 +34,10 @@ export function validateArmSettings(
   const settings = parseArmSettings(
     state.arm_settings ?? {}, Object.keys(state.arms), origin,
   );
-  const knownModels = new Set<string>([...CODEX_MODELS.map(item => item.id), "grok:grok-4.7"]);
+  const knownModels = new Set<string>(CODEX_MODELS.map(item => item.id));
   for (const arm of Object.keys(state.arms)) {
     const value = settings[arm] ?? {};
     const profile = value.profile ?? state.execution.profile;
-    if (profile && state.comparison === "codex-mekugi-grok") {
-      throw new Error(`Profile cannot be used with codex-mekugi-grok in ${arm}`);
-    }
     if (value.model && !profile && !knownModels.has(value.model)) {
       throw new Error(`Unsupported model for ${arm}`);
     }
@@ -50,7 +47,6 @@ export function validateArmSettings(
       throw new Error(model + " does not support " + effort + " reasoning in " + arm);
     }
     if (value.mekugi_flags?.length && !usesMekugi(state, arm)) throw new Error(`Mekugi flags require the Mekugi launcher in ${arm}`);
-    if (value.model && !profile && (state.comparison === "codex-mekugi-grok") !== (value.model === "grok:grok-4.7")) throw new Error(`Model does not match the launcher in ${arm}`);
     if (state.comparison === "duplicate-output" && value.mekugi_flags?.some(flag => /^--deduplicate-output(?:=|$)/.test(flag))) throw new Error("The duplicate-output comparison owns its treatment flag");
   }
 }

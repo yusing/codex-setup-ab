@@ -20,8 +20,8 @@ the full command and option list.
 ## Prerequisites and build
 
 You need Bun 1.4+, Git, Docker with BuildKit, access to the source commit, and Python 3
-(for Mekugi export validation). Inference also requires a mode-0600 Codex `auth.json`
-(and a Grok OAuth store for `codex-mekugi-grok`). You do not need Codex installed on the
+(for Mekugi export validation). Inference also requires a mode-0600 Codex `auth.json`.
+You do not need Codex installed on the
 host.
 
 The Ubuntu 26.04 image installs standalone Codex and its matching Code Mode companion
@@ -195,8 +195,6 @@ trial_set="$(./dist/codex-ab prepare-trials --run-dir "$run_dir" --count 4)"
 - **Schedule**: Pairs run sequentially with **both arms concurrent by default**. Pass
   `--order alternating` to run A then B on odd pairs and B then A on even pairs; do not
   pool concurrent and alternating schedules as equivalent experiments.
-- **Grok trials**: Pass `--grok-auth-file /path/to/.grok/auth.json` to `run-trials` for
-  `codex-mekugi-grok` sets.
 - **Failure and cancellation**: Failed pairs retain evidence without discarding later
   trials. Cancellation stops the active pair and leaves remaining pairs unstarted.
   Started sets never resume or restart; each finished pair's evidence bundle is copied
@@ -281,8 +279,7 @@ Verified knowledge cutoffs (checked October 29, 2026):
 May 18, 2026; [`gpt-6.2-sol`](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
 is June 1, 2026. OpenAI also documents a May 18, 2026 cutoff for
 [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
-Every baseline above postdates all five cutoffs; verify other models (including Grok)
-separately. The
+Every baseline above postdates all five cutoffs; verify other models separately. The
 [skills manager](../tasks/skills-mgr-agent-cli/README.md),
 [remote uninstall](../tasks/skills-mgr-remote-uninstall/README.md),
 [fast conditional acquisition](../tasks/skills-mgr-get-short-circuit/README.md), and
@@ -404,7 +401,7 @@ control_sha="$(sha256sum "$control_run/reports/bundle/MANIFEST.sha256" | cut -d'
 Only the treatment arm launches an agent; both captured patches are graded against the
 new run's evaluator, and any mismatch fails before treatment inference. This legacy path
 does not establish unchanged host tool-store contents across runs and does not support
-`setup-commits`, `codex-mekugi-grok`, `duplicate-output`, or imported controls.
+`setup-commits`, `duplicate-output`, or imported controls.
 
 For a standalone B run, use `./dist/codex-ab run --arm current --confirm-paid-inference`
 without `--control-run` (retains a single-arm report/bundle without a paired judge or

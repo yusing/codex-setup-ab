@@ -209,8 +209,8 @@ const RUNTIME_CLI_PATTERNS: readonly RegExp[] = [
   /\bcommand\s+not\s+found\b/i,
   /\bcannot\s+execute\b/i,
   /\bENOENT\b/,
-  /(?:codex|mekugi|grok|mise|launcher|\/usr\/local\/bin\/|exec)[^\n]*no\s+such\s+file\s+or\s+directory/i,
-  /no\s+such\s+file\s+or\s+directory[^\n]*(?:codex|mekugi|grok|mise|launcher)/i,
+  /(?:codex|mekugi|mise|launcher|\/usr\/local\/bin\/|exec)[^\n]*no\s+such\s+file\s+or\s+directory/i,
+  /no\s+such\s+file\s+or\s+directory[^\n]*(?:codex|mekugi|mise|launcher)/i,
 ];
 
 const MODEL_FAILURE_PATTERNS: readonly RegExp[] = [

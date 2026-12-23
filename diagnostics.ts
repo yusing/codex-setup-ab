@@ -258,7 +258,7 @@ Prewarm remains outside the paired task totals. Direct Codex rollouts do not exp
 
 ### Estimated cost components
 
-Per-request model and long-context rates are applied where request usage exists. Grok session-only estimates use base rates and exclude unknown long-context premiums. Reasoning is already included in output.
+Per-request model and long-context rates are applied where request usage exists. Reasoning is already included in output.
 
 | Arm | uncached input USD | cached input USD | cache writes USD | output USD |
 | --- | ---: | ---: | ---: | ---: |
@@ -268,6 +268,6 @@ ${difference}
 
 ${timing.join("\n") || "- No session timing available."}
 
-Codex tool spans end at the first matched output; Grok spans use completion timestamps and recorded durations, reconciled against start counts. Spans are unioned within each session. Additional or unmatched outputs and missing timestamps mark timing partial: observed spans are lower bounds, not inferred zero time or proof of terminal completion. Child spans can overlap the parent's work: do not sum them into elapsed time. Command durations can overlap model generation and are not the same as blocked time. These measurements locate observed overhead but do not prove which instruction, launcher, or model behavior caused it.
+Codex tool spans end at the first matched output. Spans are unioned within each session. Additional or unmatched outputs and missing timestamps mark timing partial: observed spans are lower bounds, not inferred zero time or proof of terminal completion. Child spans can overlap the parent's work: do not sum them into elapsed time. Command durations can overlap model generation and are not the same as blocked time. These measurements locate observed overhead but do not prove which instruction, launcher, or model behavior caused it.
 `;
 }

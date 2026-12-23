@@ -12,11 +12,6 @@ export const DEFAULT_CODEX_PROVIDER_HOSTS = [
   "auth.openai.com",
 ] as const;
 
-export const DEFAULT_GROK_PROVIDER_HOSTS = [
-  "cli-chat-proxy.grok.com",
-  "api.x.ai",
-] as const;
-
 export const DEFAULT_ALLOWED_CONNECT_PORTS = [443] as const;
 export const DEFAULT_ALLOWED_HTTP_PORTS = [80, 443] as const;
 export const EGRESS_PROXY_ALIAS = "egress-proxy";
@@ -74,10 +69,8 @@ export interface EgressProxySidecar extends OwnedSidecar {
   envArgs: string[];
 }
 
-export function defaultAllowedHosts(comparison?: Comparison): string[] {
-  return comparison === "codex-mekugi-grok"
-    ? [...DEFAULT_CODEX_PROVIDER_HOSTS, ...DEFAULT_GROK_PROVIDER_HOSTS]
-    : [...DEFAULT_CODEX_PROVIDER_HOSTS];
+export function defaultAllowedHosts(_comparison?: Comparison): string[] {
+  return [...DEFAULT_CODEX_PROVIDER_HOSTS];
 }
 
 function stripSingleTrailingDot(host: string): string {

@@ -27,7 +27,7 @@ import { armLabels, presentationLabel } from "./arm-labels";
 import { startRunawayGuard } from "./runaway-guard";
 import { DEFAULT_PIDS_LIMIT, type ArmImport, type ArmName, type ArmResult, type CommandEvidence, type RunState } from "./types";
 
-export interface RunOptions { runDir: string; authFile: string; grokAuthFile?: string; dockerBin?: string; arm?: ArmName; controlRun?: string; controlBundleSha256?: string; importArms?: ArmImport[]; evaluationMode?: string; evaluationBaselines?: unknown; retryDelaysMs?: number[]; signal?: AbortSignal }
+export interface RunOptions { runDir: string; authFile: string; dockerBin?: string; arm?: ArmName; controlRun?: string; controlBundleSha256?: string; importArms?: ArmImport[]; evaluationMode?: string; evaluationBaselines?: unknown; retryDelaysMs?: number[]; signal?: AbortSignal }
 
 const DEFAULT_RETRY_DELAYS_MS = [5_000, 15_000] as const;
 
@@ -100,8 +100,8 @@ export function containerArgs(state: RunState): string[] {
 }
 
 function usesMise(state: RunState, arm: ArmName): boolean {
-  return state.comparison !== "codex-mekugi-grok" && (arm === "current" || state.comparison === "setup-commits"
-    || state.comparison === "custom" || state.comparison === "same-setup" || state.comparison === "stock-mekugi" || isPairedMekugiComparison(state.comparison));
+  return arm === "current" || state.comparison === "setup-commits"
+    || state.comparison === "custom" || state.comparison === "same-setup" || state.comparison === "stock-mekugi" || isPairedMekugiComparison(state.comparison);
 }
 
 async function currentSetupMounts(runDir: string, state: RunState, arm: ArmName = "current", home?: string): Promise<string[]> {
@@ -132,12 +132,12 @@ async function inspectCandidate(docker: string, runDir: string, state: RunState,
   if (result.exitCode !== 0 || result.timedOut || result.canceled) throw new Error(`candidate ${label} verification failed: ${result.stderr.trim()}`);
 }
 
-async function setupArm(runDir: string, state: RunState, arm: ArmName, authFile: string, grokAuthFile?: string, docker = "docker", signal?: AbortSignal): Promise<{ home: string; output: string }> {
+async function setupArm(runDir: string, state: RunState, arm: ArmName, authFile: string, docker = "docker", signal?: AbortSignal): Promise<{ home: string; output: string }> {
   const armRoot = dirname(resolve(runDir, state.arms[arm].repository));
   const home = join(armRoot, "home/ubuntu");
   const output = join(runDir, "artifacts", arm);
   const template = join(runDir, state.arms[arm].home_template);
-  const cow = state.home_storage === "docker-cow" && !(arm === "current" && (state.protected_runtime || state.comparison === "codex-mekugi-grok"));
+  const cow = state.home_storage === "docker-cow" && !(arm === "current" && state.protected_runtime);
   if (!cow) await cp(template, home, { recursive: true, force: false, verbatimSymlinks: true });
   await mkdir(join(home, ".codex"), { recursive: true, mode: 0o700 });
   if (cow && await Bun.file(join(template, ".codex/config.toml")).exists()) await copyFile(join(template, ".codex/config.toml"), join(home, ".codex/config.toml"));
@@ -154,14 +154,6 @@ async function setupArm(runDir: string, state: RunState, arm: ArmName, authFile:
   await mkdir(join(home, "go/pkg"), { recursive: true });
   await mkdir(join(home, ".local/share/mise/installs"), { recursive: true });
   await mkdir(join(home, ".bun/install/cache"), { recursive: true });
-  if (state.comparison === "codex-mekugi-grok") {
-    if (!grokAuthFile) throw new Error("codex-mekugi-grok requires --grok-auth-file");
-    const grokAuth = resolve(grokAuthFile);
-    if (((await stat(grokAuth)).mode & 0o077) !== 0) throw new Error("grok auth file must not be accessible by group or others (expected mode 0600)");
-    await mkdir(join(home, ".grok"), { recursive: true, mode: 0o700 });
-    await copyFile(grokAuth, join(home, ".grok/auth.json"));
-    await chmod(join(home, ".grok/auth.json"), 0o600);
-  }
   await chmod(join(home, ".codex/auth.json"), 0o600);
   await mkdir(output, { recursive: true });
   if (!cow) await applySkillSelection(home, state.arm_settings?.[arm]?.skills);
@@ -245,7 +237,6 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
   progress("checking required provider network reachability without model inference");
   const providerEndpoints = [
     ["chatgpt", "https://chatgpt.com/"],
-    ...(state.comparison === "codex-mekugi-grok" ? [["grok", "https://cli-chat-proxy.grok.com/"]] : []),
   ];
   const networkChecks: Array<{ provider: string; endpoint: string; result: Awaited<ReturnType<typeof runOwnedContainer>> }> = [];
   await withOwnedNetwork(docker, `${prefix}-provider`, signal, async providerNetwork => {
@@ -269,7 +260,7 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
       await cp(resolve(runDir, state.arms[arm].home_template), home, { recursive: true, verbatimSymlinks: true });
       await chmod(home, 0o700);
       // Stage writable mount parents before Docker inserts read-only runtime files.
-      for (const path of [".local/bin", ".local/share/mise/installs", ".grok/bin", ".cargo/bin"]) {
+      for (const path of [".local/bin", ".local/share/mise/installs", ".cargo/bin"]) {
         await mkdir(join(home, path), { recursive: true });
       }
       return await runOwnedContainer({ timeoutMs: 30_000, ...options, docker, signal, createArgs: ["--network", "none",
@@ -280,9 +271,7 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
   }
   progress("checking each setup and benchmark environment offline");
   for (const arm of armNames(state)) {
-    const grokArm = state.comparison === "codex-mekugi-grok" && arm === "current";
-    const configuration = grokArm ? ".grok" : ".codex";
-    const setupCheck = `test -r /home/ubuntu/${configuration}/config.toml && : >/home/ubuntu/${configuration}/.write-check && rm /home/ubuntu/${configuration}/.write-check`;
+    const setupCheck = "test -r /home/ubuntu/.codex/config.toml && : >/home/ubuntu/.codex/.write-check && rm /home/ubuntu/.codex/.write-check";
     const toolCheck = usesMise(state, arm)
       ? 'cd /home/ubuntu && missing_tools="$(mise ls --current --missing --no-header)" && if test -n "$missing_tools"; then printf "missing configured tools: %s\\n" "$missing_tools" >&2; exit 1; fi && cd /workspace && exec mise exec -- bash -lc "$@"'
       : 'exec bash -lc "$@"';
@@ -296,21 +285,11 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
     if (/\[WARN\] migrate:/.test(`${environment.stdout}\n${environment.stderr}`)) throw new Error(`setup mise migration failed (${arm}) against the read-only tool snapshot; prepare again from a home with completed mise migrations`);
     if (environment.exitCode !== 0 || environment.timedOut || environment.canceled) throw new Error(`candidate environment preflight failed (${arm}, ${armLabels(state)[arm]}): ${[environment.stdout.trim(), environment.stderr.trim()].filter(Boolean).join("; ")}`);
   }
-  if (state.comparison === "codex-mekugi-grok") {
-    const grokCheck = await checkSetup("current", { name: `${prefix}-grok`, createArgs: [setupImage, "sh", "-lc",
-      "test -x /home/ubuntu/.grok/bin/grok && /home/ubuntu/.grok/bin/grok --version"] });
-    await writeFile(join(runDir, "artifacts/preflight-grok.json"), JSON.stringify(grokCheck, null, 2));
-    if (grokCheck.exitCode !== 0) throw new Error(`isolated Grok executable cannot run offline: ${[grokCheck.stdout.trim(), grokCheck.stderr.trim()].filter(Boolean).join("; ")}`);
-    if (state.runtime_tools.grok_version && !grokCheck.stdout.includes(state.runtime_tools.grok_version.split(" ")[1] ?? "")) {
-      throw new Error(`unexpected container Grok version: ${grokCheck.stdout.trim()}`);
-    }
-  }
   const effectiveMekugiFlags = new Map<ArmName, string[]>();
   const mekugiArms = armNames(state).filter(arm => usesMekugi(state, arm));
   if (mekugiArms.length) {
     progress("checking selected Mekugi flags and exports offline without model access");
     const paired = isPairedMekugiComparison(state.comparison) || (state.comparison === "setup-commits" || state.comparison === "custom");
-    const grokComparison = state.comparison === "codex-mekugi-grok";
     const nativeRuntime = state.runtime_tools.mekugi_runtime;
     for (const arm of mekugiArms) {
       const name = `${prefix}-mekugi${paired ? `-${arm}` : ""}`;
@@ -323,7 +302,7 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
         ...(nativeRuntime ? [] : ["sh", "-c", MEKUGI_METRICS_WRAPPER, "mekugi-metrics"]),
         pinnedPath ? "/usr/local/bin/mekugi" : "mekugi"];
       let flags = mekugiArmFlags(state, arm);
-      if (nativeRuntime && (flags.length || grokComparison)) {
+      if (nativeRuntime && flags.length) {
         // An unknown flag before --help sends the rest of argv to Codex, so ask for bare help.
         const help = await checkSetup(arm, { name: `${name}-options`, createArgs: [...launcher, "--help"] });
         if (help.exitCode !== 0 || !/^Usage: mekugi\b/m.test(help.stdout)) {
@@ -333,13 +312,10 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
           help.stdout.matchAll(/^[ \t]+-{1,2}([a-z-]+)(?=\s|$)/gm),
           match => match[1],
         ));
-        if (grokComparison && !supported.has("grok-auth-file")) {
-          throw new Error("codex-mekugi-grok requires a Mekugi build with built-in Grok OAuth routing; the pinned launcher does not advertise --grok-auth-file");
-        }
         flags = flags.filter(flag => {
           const name = flag.slice(2).split("=", 1)[0]!;
           if (supported.has(name)) return true;
-          if (name !== "deduplicate-output" || state.protected_runtime || grokComparison) {
+          if (name !== "deduplicate-output" || state.protected_runtime) {
             throw new Error(`pinned Mekugi does not support --${name}. Remove it from the arm settings or select a compatible Mekugi build`);
           }
           if (!help.stdout.includes("codex headless --yolo")) throw new Error("pinned Mekugi does not support --deduplicate-output and did not advertise the native headless launcher");
@@ -351,7 +327,7 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
       }
       const launch = await checkSetup(arm, { name, createArgs: [...launcher, ...flags,
           ...(flags.some(flag => flag === "--debug" || flag === "--debug=true") ? [] : ["--debug"]),
-          "--capture-output=/mekugi-exports/capture.jsonl", ...(nativeRuntime ? ["--help"] : [...(grokComparison ? [] : ["codex"]), "--version"])] });
+          "--capture-output=/mekugi-exports/capture.jsonl", ...(nativeRuntime ? ["--help"] : ["codex", "--version"])] });
       await writeFile(join(runDir, `artifacts/preflight-mekugi${paired ? `-${arm}` : ""}.json`), JSON.stringify({ ...launch, flags }, null, 2));
       if (launch.exitCode !== 0 || (nativeRuntime && !/^Usage: mekugi\b/m.test(launch.stdout))) {
         throw new Error(`selected Mekugi launcher failed before inference: ${launch.stderr.trim() || "expected Mekugi usage"}`);
@@ -485,7 +461,7 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
   const retryAttempts: CandidateRetryAttempt[] = [];
   const initialHomeImage = state.runtime_homes?.[arm]?.image_id;
   let homeImage = initialHomeImage;
-  const exportArm = state.comparison === "codex-mekugi-grok" ? "stock" : "current";
+  const exportArm = "current";
   const exports = state.mekugi_exports_by_arm?.[arm] ?? (arm === exportArm ? state.mekugi_exports : undefined);
   const exportArgs = exports
     ? ["--capture-output=/mekugi-exports/capture.jsonl", ...(mekugiFlags.some(flag => flag === "--debug" || flag === "--debug=true") ? [] : ["--debug"])] : [];
@@ -496,25 +472,18 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
   const runtime = join(dirname(repository), "runtime");
   const ownedPaths = [repository, home, ...(exportRoot ? [exportRoot] : []), runtime];
   if (protectedArm) await mkdir(runtime, { recursive: true });
-  const grokArm = state.comparison === "codex-mekugi-grok" && arm === "current";
   const mekugiArm = usesMekugi(state, arm);
-  const grokCommand = grokArm
-    ? ["grok", "--prompt-file", "/control/task.md", "--cwd", "/workspace", "-m", "grok-4.7", "--reasoning-effort", state.execution.reasoning_effort, "--always-approve", "--sandbox", "off", "--output-format", "json", "--disable-web-search"]
-    : undefined;
   const profile = state.execution.profile;
   const codexLauncher = mekugiArm
-    ? [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/mekugi" : "mekugi", ...mekugiFlags, ...exportArgs, ...(state.comparison === "codex-mekugi-grok" ? [] : profile ? ["-p", profile] : ["codex"])]
+    ? [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/mekugi" : "mekugi", ...mekugiFlags, ...exportArgs, ...(profile ? ["-p", profile] : ["codex"])]
     : [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/codex" : "codex", ...(profile ? ["-p", profile] : [])];
   const mekugiLauncher = exportArgs.length ? ["sh", "-c", MEKUGI_METRICS_WRAPPER, "mekugi-metrics", ...codexLauncher] : codexLauncher;
-  const launcher = grokCommand ?? (usesMise(state, arm) ? ["mise", "exec", "--", ...((state.comparison === "setup-commits" || state.comparison === "custom") ? ["sh", "-c", PINNED_LAUNCHER_ENV, "pinned-launcher"] : []), ...mekugiLauncher] : mekugiLauncher);
-  const grokPath = grokArm ? ["-e", `PATH=/home/ubuntu/.grok/bin:${TASK_PATH}`, "-e", "GROK_HOME=/home/ubuntu/.grok"] : ["-e", `PATH=${TASK_PATH}`];
-  const promptPath = join(output, "task.md");
-  await writeFile(promptPath, task);
-  const grokTask = grokArm ? ["-v", `${promptPath}:/control/task.md:ro`] : [];
+  const launcher = usesMise(state, arm) ? ["mise", "exec", "--", ...((state.comparison === "setup-commits" || state.comparison === "custom") ? ["sh", "-c", PINNED_LAUNCHER_ENV, "pinned-launcher"] : []), ...mekugiLauncher] : mekugiLauncher;
+  await writeFile(join(output, "task.md"), task);
   const debugStorage = mekugiArm && !protectedArm
     ? ["--tmpfs", `/home/ubuntu/.local/state/mekugi/debug:size=4g,mode=0700,uid=${state.operator.uid},gid=${state.operator.gid}`] : [];
   if (debugStorage.length) await mkdir(join(home, ".local/state/mekugi/debug"), { recursive: true, mode: 0o700 });
-  const executionArgs = grokArm ? [] : [
+  const executionArgs = [
     ...(mekugiArm ? ["headless", "--yolo", "-c", "bypass_hook_trust=true"] : ["exec", "--json", "--color", "never", "--dangerously-bypass-hook-trust", "-C", "/workspace"]),
     "--model", state.execution.model,
     "-c", `model_reasoning_effort=${JSON.stringify(state.execution.reasoning_effort)}`,
@@ -571,8 +540,8 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
       failureClassification = undefined;
       try {
         const execution = await runOwnedContainer({ docker, name, signal: armController.signal, snapshotImage: homeImage ? `codex-ab-home-changes:${crypto.randomUUID()}` : undefined,
-          onSnapshot: image_id => { homeImage = image_id; }, stdin: grokArm ? undefined : task, stdoutFile: stdoutPath, stderrFile: stderrPath, timeoutMs: attempt === 1 ? state.timeout_seconds * 1000 : remainingTimeoutMs, createArgs: [...containerArgs(state), "--network", internalNetwork ?? providerNetwork, ...(egressProxy ? egressProxy.envArgs : []), "--workdir", "/workspace", ...(grokArm ? [] : ["-i"]), ...grokPath,
-          "-v", `${repository}:/workspace`, ...(homeImage ? await runtimeHomeMounts(home, profile) : ["-v", `${home}:/home/ubuntu`]), ...await currentSetupMounts(runDir, state, arm, home), ...exportMount, ...grokTask, ...debugStorage,
+          onSnapshot: image_id => { homeImage = image_id; }, stdin: task, stdoutFile: stdoutPath, stderrFile: stderrPath, timeoutMs: attempt === 1 ? state.timeout_seconds * 1000 : remainingTimeoutMs, createArgs: [...containerArgs(state), "--network", internalNetwork ?? providerNetwork, ...(egressProxy ? egressProxy.envArgs : []), "--workdir", "/workspace", "-i", "-e", `PATH=${TASK_PATH}`,
+          "-v", `${repository}:/workspace`, ...(homeImage ? await runtimeHomeMounts(home, profile) : ["-v", `${home}:/home/ubuntu`]), ...await currentSetupMounts(runDir, state, arm, home), ...exportMount, ...debugStorage,
           ...(protectedArm ? protectedArgs(runDir, state, runtime) : []),
           homeImage ?? imageRef(state), ...launcher, ...executionArgs] });
         result = execution;
@@ -763,7 +732,7 @@ export async function runPairUnlocked(options: RunOptions): Promise<RunState> {
     if ((await authMode) & 0o077) throw new Error("auth file must not be accessible by group or others (expected mode 0600)");
     const setupResults: PromiseSettledResult<readonly [ArmName, Awaited<ReturnType<typeof setupArm>>]>[] = [];
     for (const arm of activeArms) {
-      try { setupResults.push({ status: "fulfilled", value: [arm, await setupArm(runDir, state, arm, auth, options.grokAuthFile, docker, controller.signal)] }); }
+      try { setupResults.push({ status: "fulfilled", value: [arm, await setupArm(runDir, state, arm, auth, docker, controller.signal)] }); }
       catch (reason) { setupResults.push({ status: "rejected", reason }); break; }
     }
     const setupFailure = setupResults.find(result => result.status === "rejected");
@@ -799,7 +768,6 @@ export async function runPairUnlocked(options: RunOptions): Promise<RunState> {
       if (controller.signal.aborted) break;
       for (const arm of batch) state.arm_attempts[arm] = {
         codex_home: relative(runDir, join(setups[arm]!.home, ".codex")),
-        grok_home: state.comparison === "codex-mekugi-grok" ? relative(runDir, join(setups[arm]!.home, ".grok")) : undefined,
         container: `codex-ab-${state.id}-${arm}`,
         started_at: new Date().toISOString(),
         status: "started",

@@ -12,9 +12,6 @@ export const ISOLATION_SCRIPTS = ["isolated-codex.sh", "agent-mounts.sh", "agent
 
 export function launcherMounts(runDir: string, state: RunState, arm: ArmName): string[] {
   if (!state.runtime_tools.shared_binaries) return [];
-  const grok = state.comparison === "codex-mekugi-grok" && arm === "current";
-
-  if (grok) return ["-v", `${resolve(runDir, state.runtime_tools.grok_source!)}:/home/ubuntu/.grok/bin/grok:ro`];
   return (usesMekugi(state, arm) || state.comparison === "same-setup") && !state.runtime_tools.mekugi_in_image ? ["-v", `${resolve(runDir, state.runtime_tools.mekugi_source!)}:/home/ubuntu/.local/bin/mekugi:ro`] : [];
 }
 

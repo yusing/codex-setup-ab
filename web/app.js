@@ -86,8 +86,6 @@ function sharedFields() {
     + field("Mekugi source", "mekugi-source", d["mekugi-source"])
     + field("Mekugi executable", "mekugi-bin", d["mekugi-bin"])
     + field("Captured Mekugi build", "mekugi-build")
-    + field("Grok executable", "grok-bin", d["grok-bin"])
-    + field("Grok authentication file", "grok-auth-file", d["grok-auth-file"])
     + field("Bun executable (optional)", "bun-bin")
     + field("Docker executable", "docker-bin", d["docker-bin"])
     + field("Output parent (optional)", "output-parent");
@@ -120,17 +118,15 @@ function profileMeta(id) {
   return profileList().find(item => (item.id ?? "") === (id || ""));
 }
 function syncArmProfile(row, resetModel = false) {
-  const grok = $("f-preset").value === "codex-mekugi-grok";
   const profileSelect = armInput(row, "profile");
   const modelSelect = armInput(row, "model");
   const effortSelect = armInput(row, "reasoning-effort");
   const hint = row.querySelector(".profile-hint");
-  const selected = grok ? undefined : profileMeta(profileSelect.value);
+  const selected = profileMeta(profileSelect.value);
   if (hint) {
     hint.textContent = selected?.baseUrl || "";
     hint.hidden = !selected?.baseUrl;
   }
-  if (grok) return;
   const previous = modelSelect.value;
   const options = [];
   if (selected?.model && !config.models.some(item => item.id === selected.model)) {
@@ -171,7 +167,7 @@ function armSettings(row) {
   };
   delete settings.profile; delete settings.auto_compact_limit; delete settings.mekugi_flags; delete settings.skills;
   const profile = armInput(row, "profile") && !armInput(row, "profile").disabled ? armValue(row, "profile") : "";
-  if (profile && $("f-preset").value !== "codex-mekugi-grok") settings.profile = profile;
+  if (profile) settings.profile = profile;
   if (armValue(row, "compact").trim()) settings.auto_compact_limit = Number(armValue(row, "compact"));
   if (armValue(row, "launcher") === "mekugi") {
     settings.mekugi_flags = MEKUGI_TOGGLES.filter(([name]) => !armInput(row, name).disabled).map(([name]) => "--" + name + "=" + armInput(row, name).checked);
@@ -251,16 +247,15 @@ function addCustomArm(launcher = "mekugi", revision = "HEAD", settings = {}) {
   const f = (label, name, value = "", type = "text", hint = "") => field(label, name, value, type, hint, prefix);
   const sel = (label, name, values, value) => select(label, name, values, value, "", prefix);
   const cb = (label, name, value = false) => check(label, name, prefix, value);
-  const grok = $("f-preset").value === "codex-mekugi-grok";
   row.innerHTML = '<div class="arm-heading"><button class="remove-arm" type="button">Remove arm</button></div><div class="grid arm-identity">'
     + sel("Candidate", "source", [["fresh", "Fresh run"], ["import", "Previous result"]], "fresh")
-    + '<div class="fresh-identity">' + sel("Launcher", "launcher", [["codex", "Codex"], ["mekugi", "Mekugi"], ...(grok ? [["grok", "Grok CLI"]] : [])], launcher) + '</div></div>'
+    + '<div class="fresh-identity">' + sel("Launcher", "launcher", [["codex", "Codex"], ["mekugi", "Mekugi"]], launcher) + '</div></div>'
     + '<div class="import-fields grid" hidden>' + f("Previous run directory", "import-directory") + f("Previous arm key", "import-arm", "current") + '<p class="imported-setup hint"></p></div>'
     + '<div class="fresh-fields"><div class="grid">'
     + sel("Guidance", "setup", [["stock", "Minimal"], ["current", "Current tracked setup"], ["revision", "Setup commit"]], revision === "worktree" ? "current" : ["stock", "current"].includes(revision) ? revision : "revision")
     + f("Setup revision", "revision", ["stock", "current"].includes(revision) ? "HEAD" : revision)
-    + '</div><div class="grid arm-model-row' + (grok ? "" : " has-profile") + '">'
-    + '<div class="field profile-field"' + (grok ? " hidden" : "") + '><label for="' + prefix + '-profile">Profile (-p)</label><select id="' + prefix + '-profile" name="profile">'
+    + '</div><div class="grid arm-model-row has-profile">'
+    + '<div class="field profile-field"><label for="' + prefix + '-profile">Profile (-p)</label><select id="' + prefix + '-profile" name="profile">'
     + (() => {
       const choices = profileChoices();
       const initial = settings.profile || "";
@@ -269,13 +264,12 @@ function addCustomArm(launcher = "mekugi", revision = "HEAD", settings = {}) {
     })()
     + '</select><p class="hint profile-hint" hidden></p></div>'
     + sel("Model", "model", (() => {
-      if (grok) return [["grok:grok-4.7", "Grok 4.7"]];
       const options = config.models.map(item => [item.id, item.title]);
       const initialModel = settings.model || profileMeta(settings.profile || "")?.model || config.defaults.model;
       if (initialModel && !options.some(([id]) => id === initialModel)) options.unshift([initialModel, initialModel]);
       return options;
-    })(), settings.model || (grok ? "grok:grok-4.7" : (profileMeta(settings.profile || "")?.model || config.defaults.model)))
-    + sel("Reasoning effort", "reasoning-effort", config.reasoningEfforts.map(value => [value, words(value)]), settings.reasoning_effort || (grok ? "high" : task.effort))
+    })(), settings.model || profileMeta(settings.profile || "")?.model || config.defaults.model)
+    + sel("Reasoning effort", "reasoning-effort", config.reasoningEfforts.map(value => [value, words(value)]), settings.reasoning_effort || task.effort)
     + '</div><details class="arm-mekugi advanced" open><summary>Mekugi behavior</summary><div class="toggle-list">'
     + MEKUGI_TOGGLES.map(([name, label]) => cb(label, name, true)).join("")
     + '</div><div class="grid">' + f("Response-start timeout", "timeout", "", "text", "Default: 10m. For example, 30s or 2m.")
@@ -372,7 +366,6 @@ function applyPreset() {
     "same-setup": [["codex", "current"], ["mekugi", "current"]],
     "stock-mekugi": [["codex", "stock"], ["mekugi", "stock"]],
     "duplicate-output": [["mekugi", "current"], ["mekugi", "current"]],
-    "codex-mekugi-grok": [["mekugi", "stock"], ["grok", "stock"]],
   };
   $("custom-arms").replaceChildren(); $("arm-tabs").replaceChildren();
   for (const [launcher, revision] of definitions[preset]) addCustomArm(launcher, revision);
@@ -430,7 +423,7 @@ function updateCombination() {
   $("add-custom-arm").hidden = preset !== "custom";
   for (const [index, row] of rows.entries()) {
     const imported = armValue(row, "source") === "import", launcher = armValue(row, "launcher");
-    const label = preset === "duplicate-output" && !imported ? "Mekugi · Output " + (index ? "on" : "off") : imported ? "Previous · " + armValue(row, "import-arm") : (launcher === "mekugi" ? "Mekugi" : launcher === "grok" ? "Grok CLI" : "Codex") + " · " + (armValue(row, "setup") === "stock" ? "Minimal" : armValue(row, "setup") === "current" ? "Current" : armValue(row, "revision"));
+    const label = preset === "duplicate-output" && !imported ? "Mekugi · Output " + (index ? "on" : "off") : imported ? "Previous · " + armValue(row, "import-arm") : (launcher === "mekugi" ? "Mekugi" : "Codex") + " · " + (armValue(row, "setup") === "stock" ? "Minimal" : armValue(row, "setup") === "current" ? "Current" : armValue(row, "revision"));
     $(row.dataset.tab).textContent = label;
     row.querySelector(".arm-heading").hidden = preset !== "custom" || rows.length <= 2;
     row.querySelector(".fresh-fields").hidden = imported; row.querySelector(".fresh-identity").hidden = imported; row.querySelector(".import-fields").hidden = !imported;
@@ -442,14 +435,7 @@ function updateCombination() {
     const guidance = armInput(row, "setup").closest(".grid");
     guidance.hidden = preset !== "custom" && armValue(row, "setup") !== "revision";
     guidance.classList.toggle("single-field", preset !== "custom" || armValue(row, "setup") !== "revision");
-    const grokPreset = preset === "codex-mekugi-grok";
-    const profileField = row.querySelector(".profile-field");
-    if (profileField) {
-      profileField.hidden = grokPreset;
-      armInput(row, "profile").disabled = grokPreset;
-      row.querySelector(".arm-model-row")?.classList.toggle("has-profile", !grokPreset);
-      syncArmProfile(row, false);
-    }
+    if (row.querySelector(".profile-field")) syncArmProfile(row, false);
     row.querySelector(".arm-mekugi").hidden = launcher !== "mekugi";
     const dedup = armInput(row, "deduplicate-output"); dedup.disabled = preset === "duplicate-output";
     if (dedup.disabled) dedup.checked = index === 1;
@@ -461,7 +447,6 @@ function updateCombination() {
   const mekugi = rows.some(row => armValue(row, "launcher") === "mekugi");
   for (const id of ["f-mekugi-source", "f-mekugi-bin"]) setEnabled(id, mekugi && !$("f-mekugi-build").value.trim());
   setEnabled("f-mekugi-build", mekugi);
-  for (const id of ["f-grok-bin", "f-grok-auth-file"]) { setEnabled(id, preset === "codex-mekugi-grok"); $(id).closest(".field").hidden = preset !== "codex-mekugi-grok"; }
   for (const id of ["f-mekugi-source", "f-mekugi-bin", "f-mekugi-build"]) $(id).closest(".field").hidden = !mekugi;
   $("evaluation-settings").hidden = !imports.length; $("f-evaluation-mode").disabled = !imports.length;
   const custom = $("f-task").value === "custom";
@@ -886,7 +871,7 @@ function updateActionFields() {
   const setups = setupLabels(snapshot || {});
   const targetKeys = new Set(["run-dir", "trial-set", "suite-run"]);
   const fields = config.commands[command].filter((key) => !targetKeys.has(key));
-  const labels = { "import-arms": "Previous arm mappings (JSON, optional)", arm: "Selected arm (optional)", "control-run": "Completed stock control directory (optional)", "control-bundle-sha256": "Control bundle SHA-256 (optional)", "recover-judge": "Recover eligible failed judge stages", "source-assessments": "Supplied source-assessment JSON (optional)", exclusions: "Usage exclusions JSON file", reason: "Invalidation reason", "output-dir": "Report output directory (optional)", count: "Fresh pair count", order: "Trial arm order", "auth-file": "Codex authentication file", "grok-auth-file": "Grok authentication file", "docker-bin": "Docker executable", "output-parent": "Output parent (optional)" };
+  const labels = { "import-arms": "Previous arm mappings (JSON, optional)", arm: "Selected arm (optional)", "control-run": "Completed stock control directory (optional)", "control-bundle-sha256": "Control bundle SHA-256 (optional)", "recover-judge": "Recover eligible failed judge stages", "source-assessments": "Supplied source-assessment JSON (optional)", exclusions: "Usage exclusions JSON file", reason: "Invalidation reason", "output-dir": "Report output directory (optional)", count: "Fresh pair count", order: "Trial arm order", "auth-file": "Codex authentication file", "docker-bin": "Docker executable", "output-parent": "Output parent (optional)" };
   $("action-options").innerHTML = fields.map((key) => {
     if (key === "confirm-paid-inference") return check("I authorize paid inference for this action", key, "a");
     if (["recover-judge", "protect-mekugi"].includes(key)) return check(labels[key] || words(key), key, "a");

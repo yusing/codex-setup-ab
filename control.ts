@@ -3,7 +3,7 @@ import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from "node:fs/pr
 import { dirname, join, relative, resolve } from "node:path";
 import { verifyBundleManifest } from "./bundle";
 import { armExecutionSucceeded, readState, sha256 } from "./state";
-import { applyMekugiProviderUsage, meterGrokHome, meterRollouts, type MeteredRollouts, type PricingSnapshot, USAGE_KEYS } from "./usage";
+import { applyMekugiProviderUsage, meterRollouts, type MeteredRollouts, type PricingSnapshot, USAGE_KEYS } from "./usage";
 import { armNames, DEFAULT_PIDS_LIMIT, type ArmImport, type ArmName, type ArmResult, type RunState } from "./types";
 import { isPairedMekugiComparison, mekugiRuntimeCaptures, usesMekugi } from "./mekugi";
 import { armLabels } from "./arm-labels";
@@ -13,9 +13,8 @@ import { readRolloutManifest, verifyRolloutIdentity } from "./rollout-evidence";
 import { readCandidateManifest } from "./candidate-evidence";
 
 function armMekugiExports(state: RunState, arm: ArmName) {
-  const exportArm = state.comparison === "codex-mekugi-grok" ? "stock" : "current";
   return state.mekugi_exports_by_arm?.[arm]
-    ?? (arm === exportArm && usesMekugi(state, arm) ? state.mekugi_exports : undefined);
+    ?? (arm === "current" && usesMekugi(state, arm) ? state.mekugi_exports : undefined);
 }
 
 interface PublishedReport { validity?: string; arms?: Record<string, { usage?: Partial<MeteredRollouts> }> }
@@ -43,8 +42,6 @@ function assertPublishedMeasurement(metered: MeteredRollouts, published: Partial
 
 async function importMeasurement(root: string, state: RunState, arm: string, pricing: PricingSnapshot,
   published: Partial<MeteredRollouts> | undefined, metricsPath?: string): Promise<MeteredRollouts> {
-  const grok = state.arm_attempts?.[arm]?.grok_home;
-  if (state.comparison === "codex-mekugi-grok" && arm === "current" && grok) return meterGrokHome(artifactPath(root, grok), pricing);
   const home = state.arm_attempts?.[arm]?.codex_home ?? join(dirname(state.arms[arm].repository), "home/ubuntu/.codex");
   const metered = await meterRollouts(artifactPath(root, home), pricing);
   if (published?.agents?.some(agent => agent.method === "mekugi_capture.provider_attempts")) {
@@ -265,12 +262,6 @@ export async function importArms(runDir: string, state: RunState, selections: Ar
     }
     for (const file of expected) await copy(artifactPath(evidenceRoot, join(home, file.path)), join(home, file.path));
     await verifyRolloutIdentity(join(root, home), expected);
-    const grokHome = evidenceState.arm_attempts?.[evidenceArm]?.grok_home;
-    if (grokHome) {
-      // Grok accounting reads its session store, never the authentication file.
-      const sessions = artifactPath(evidenceRoot, join(grokHome, "sessions"));
-      for (const file of await files(sessions)) await copy(file, join(grokHome, "sessions", relative(sessions, file)));
-    }
     const armExports = armMekugiExports(evidenceState, evidenceArm);
     const copiedUsage = await importMeasurement(root, evidenceState, evidenceArm, source.pricing as PricingSnapshot,
       plan.originalUsage, armExports && exportCopies.find(file => file.path === armExports.metrics) ? join(root, armExports.metrics) : undefined);
@@ -297,7 +288,7 @@ export async function importArms(runDir: string, state: RunState, selections: Ar
       patch_path: patchPath, stdout_path: join(directory, original.stdout_path), stderr_path: join(directory, original.stderr_path) };
     results[item.target_arm] = result;
     state.arm_attempts ??= {};
-    state.arm_attempts[item.target_arm] = { codex_home: join(directory, home), grok_home: grokHome ? join(directory, grokHome) : undefined,
+    state.arm_attempts[item.target_arm] = { codex_home: join(directory, home),
       container: result.container, started_at: result.started_at, finished_at: result.finished_at, status: "stopped" };
     process.stderr.write(`[run] imported ${armLabels(source)[item.arm]} from ${source.id} into ${item.target_arm}; candidate execution skipped\n`);
   }
@@ -338,7 +329,7 @@ async function files(directory: string): Promise<string[]> {
 
 export async function importControl(runDir: string, state: RunState, sourceDirectory: string, expectedBundleSha256: string): Promise<ArmResult> {
   requireAdaptiveImport(state, "Control import target");
-  if (state.comparison === "custom" || state.comparison === "setup-commits" || isPairedMekugiComparison(state.comparison) || state.comparison === "codex-mekugi-grok") {
+  if (state.comparison === "custom" || state.comparison === "setup-commits" || isPairedMekugiComparison(state.comparison)) {
     throw new Error("control reuse currently supports direct-Codex stock controls only");
   }
   if (!/^[0-9a-f]{64}$/.test(expectedBundleSha256)) throw new Error("control bundle SHA-256 must be 64 lowercase hex characters");

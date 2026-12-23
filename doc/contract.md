@@ -98,8 +98,8 @@ untracked guidance to Git before preparation to include it.
   in shared dependency images.)
 - **Tool-store reachability**: `current` only in `stock-current`; both arms in
   `setup-commits`, `stock-mekugi`, `same-setup`, historical `journal-compaction`, and
-  `duplicate-output`; neither arm in `codex-mekugi-grok`.
-- **Executables and snapshots**: Mise and Grok binaries are hash-pinned read-only mounts
+  `duplicate-output`.
+- **Executables and snapshots**: Mise binaries are hash-pinned read-only mounts
   where needed; host Bun is recorded as provenance while containers resolve Bun from the
   image's PATH. The five [installed Mekugi runtime](cli.md#installed-mekugi-runtime)
   artifacts beside `--mekugi-bin` (default `~/go/bin/mekugi`) are copied, individually
@@ -122,8 +122,8 @@ untracked guidance to Git before preparation to include it.
   plugin prefetch when plugins are enabled). Snapshots, live logs, sessions, auth, and
   SQLite state stay private host files; other home writes are saved in immutable Docker
   images recorded in `run.json` (excluding auth and live-state bind mounts). If image
-  capture fails, the stopped container is retained for inspection. Grok, protected
-  runtime, and older runs keep host-mounted homes.
+  capture fails, the stopped container is retained for inspection. Protected
+  runtime and older runs keep host-mounted homes.
 - **Network policy (`codex-ab.network-policy.v1`)**: Each candidate arm and each judge
   attempt runs on its own temporary IPv6-capable Docker network (removed after container
   stop). Offline preparation and evaluation use `--network none`. By default, candidate
@@ -131,8 +131,7 @@ untracked guidance to Git before preparation to include it.
   `closed_book: true`): each arm attaches only to an `--internal` Docker network with no
   direct external routing, and a locked-down sidecar proxy bridges that internal network
   to the arm's provider network with strict host/port allowlisting (default OpenAI
-  provider hosts, plus Grok provider hosts for `codex-mekugi-grok`, plus any hosts added
-  via `--egress-allowlist`). Non-allowlisted destinations and unallowlisted raw IP
+  provider hosts, plus any hosts added via `--egress-allowlist`). Non-allowlisted destinations and unallowlisted raw IP
   literals receive `403 Forbidden` and are recorded in
   `artifacts/<arm>/egress-denied.jsonl`. Pass `--network-policy online-unrestricted` at
   preparation time to retain legacy direct provider networking

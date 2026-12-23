@@ -117,7 +117,7 @@ async function artifactList(root: string, kind: Kind): Promise<Artifact[]> {
   }
   const found: Artifact[] = [];
   async function visit(path: string, depth: number): Promise<void> {
-    if (found.length >= 500 || depth > 7 || path.split("/").some(part => /^(?:homes?|arms|templates|\.codex|\.grok|auth\.json)$/.test(part))) return;
+    if (found.length >= 500 || depth > 7 || path.split("/").some(part => /^(?:homes?|arms|templates|\.codex|auth\.json)$/.test(part))) return;
     const file = join(root, path);
     let info;
     try { info = await lstat(file); } catch { return; }
@@ -336,10 +336,8 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
         await required(config.prepare.mekugiSource, "Mekugi source", true);
         await required(config.prepare.mekugiBinary!, "Mekugi executable", false, true);
       }
-      if (config.prepare.grokBinary) await required(config.prepare.grokBinary, "Grok executable", false, true);
       if (!config.prepareOnly) {
         await required(config.auth, "Codex authentication file");
-        if (config.prepare.comparison === "codex-mekugi-grok") await required(config.grokAuth, "Grok authentication file");
         const profiles = [...new Set([
           config.prepare.codexProfile,
           ...Object.values(config.prepare.armSettings ?? {}).map(setting => setting?.profile),

@@ -88,7 +88,6 @@ test("Codex and Mekugi candidate launches keep GPT-6 Astra by default and honor 
       expect(launchConfiguration({ preset, model }).prepare.model).toBe(model);
     }
   }
-  expect(launchConfiguration({ preset: "codex-mekugi-grok" }).prepare.model).toBe("grok:grok-4.7");
 });
 
 test("every built-in Codex task supports its default effort with explicit GPT-6.3 Astra", () => {
@@ -120,10 +119,6 @@ test("agent launch selects current task, model, launcher, reasoning and Mekugi f
   expect(skill.prepare.mekugiFlags).toEqual(["--deduplicate-output=false"]);
   const same = launchConfiguration({ preset: "current-vs-current-mekugi" });
   expect(same.prepare.comparison).toBe("same-setup");
-  const grok = launchConfiguration({ preset: "codex-mekugi-grok" });
-  expect(grok.prepare.model).toBe("grok:grok-4.7");
-  expect(grok.prepare.reasoningEffort).toBe("high");
-  expect(grok.prepare.mekugiFlags).toEqual([]);
   const monorepo = launchConfiguration({ task: "mekugi-source-tools" });
   const mekugiSource = process.env.CODEX_AB_MEKUGI_SOURCE ?? join(homedir(), "projects/mekugi");
   expect(monorepo.prepare.source).toBe(resolve(mekugiSource));

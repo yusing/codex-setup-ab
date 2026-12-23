@@ -89,7 +89,6 @@ test("profile settings allow custom profile models while preserving strict valid
 
   expect(() => launchConfiguration({ model: "claude-opus-5-5" })).toThrow("Model must be");
   expect(() => launchConfiguration({ "codex-profile": "../bad" })).toThrow("Codex profile name");
-  expect(() => launchConfiguration({ preset: "codex-mekugi-grok", "codex-profile": "kiro" })).toThrow("codex-mekugi-grok");
   expect(() => launchConfiguration({
     preset: "same-setup",
     "arm-settings": JSON.stringify({ stock: { model: "claude-opus-5-5" } }),
