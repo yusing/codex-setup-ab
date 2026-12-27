@@ -315,11 +315,17 @@ test("runner starts both arms concurrently, grades both, and refuses a rerun", a
 }, 15_000);
 
 test("online-unrestricted network policy attaches candidates directly to separate provider networks without an egress proxy", async () => {
+  const directHome = join(root, "unrestricted-home");
+  await cp(home, directHome, { recursive: true, verbatimSymlinks: true });
+  const env = "HTTPS_PROXY=http://custom\nNO_PROXY=localhost\n";
+  await file(join(directHome, ".codex/.env"), env);
+  await checked(["git", "-C", directHome, "add", "-f", ".codex/.env"]);
   const run = await prepare({
     source, baseCommit: base, forbiddenCommit: future, taskPath: task, criteriaPath: fixtureCriteria,
-    outputParent: root, currentHome: home, image: "fixture-image", cpus: "2", memory: "4g", timeoutSeconds: 30,
+    outputParent: root, currentHome: directHome, image: "fixture-image", cpus: "2", memory: "4g", timeoutSeconds: 30,
     networkPolicy: "online-unrestricted",
   });
+  expect(await readFile(join(run, (await readState(run)).arms.current.home_template, ".codex/.env"), "utf8")).toBe(env);
   const auth = join(root, "unrestricted-auth.json"); await file(auth, "{}\n", 0o600);
   const fake = await fakeOwnedDocker(0);
   const state = await runPair({ runDir: run, authFile: auth, dockerBin: fake.path });

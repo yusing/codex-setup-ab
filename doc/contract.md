@@ -131,7 +131,11 @@ untracked guidance to Git before preparation to include it.
   `closed_book: true`): each arm attaches only to an `--internal` Docker network with no
   direct external routing, and a locked-down sidecar proxy bridges that internal network
   to the arm's provider network with strict host/port allowlisting (default OpenAI
-  provider hosts, plus any hosts added via `--egress-allowlist`). Non-allowlisted destinations and unallowlisted raw IP
+  provider hosts, plus any hosts added via `--egress-allowlist`). Closed-book
+  setup snapshots omit HTTP, HTTPS, ALL and NO proxy assignments from
+  `.codex/.env` so the launcher cannot replace the sidecar route with
+  host settings. Other assignments and unrestricted setups are unchanged.
+  Non-allowlisted destinations and unallowlisted raw IP
   literals receive `403 Forbidden` and are recorded in
   `artifacts/<arm>/egress-denied.jsonl`. Pass `--network-policy online-unrestricted` at
   preparation time to retain legacy direct provider networking

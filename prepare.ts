@@ -18,7 +18,7 @@ import { isPairedMekugiComparison, validateMekugiFlags } from "./mekugi";
 import { snapshotMekugiRuntime, verifyMekugiRuntime } from "./mekugi-runtime";
 import { MEKUGI_EXPORT_SCRIPTS, MEKUGI_ISOLATION_SCRIPTS } from "./support/mekugi";
 import { sha256, writeState } from "./state";
-import { DEFAULT_PIDS_LIMIT, MIN_PIDS_LIMIT, type RunState, type BenchmarkProfile, type CodexLauncher, type ReasoningEffort, type JudgeReport, type RunawayGuardConfig, type NetworkPolicyMode } from "./types";
+import { DEFAULT_PIDS_LIMIT, MIN_PIDS_LIMIT, type RunState, type BenchmarkProfile, type CodexLauncher, type ReasoningEffort, type JudgeReport, type RunawayGuardConfig, type NetworkPolicy, type NetworkPolicyMode } from "./types";
 import { normalizeRunawayGuardConfig } from "./runaway-guard";
 import { homedir } from "node:os";
 import { buildNetworkPolicy } from "./egress-proxy";
@@ -383,7 +383,7 @@ export async function readSnapshotConfig(destination: string, sourceHome: string
   return readFile(path, "utf8");
 }
 
-async function snapshotCurrent(home: string, destination: string, mekugiBinary: string | undefined, miseBinary: string | undefined, includeRuntimeSupplements: boolean, reviewTreatment?: string, revision?: string, runtimeHome = home, overlayTracked = false, resourceHome = runtimeHome): Promise<string> {
+async function snapshotCurrent(home: string, destination: string, mekugiBinary: string | undefined, miseBinary: string | undefined, includeRuntimeSupplements: boolean, networkPolicy: NetworkPolicy, reviewTreatment?: string, revision?: string, runtimeHome = home, overlayTracked = false, resourceHome = runtimeHome): Promise<string> {
   const repository = (await checked(["git", "-C", home, "rev-parse", "--show-toplevel"])).stdout.trim();
   if (await realpath(repository) !== await realpath(home)) throw new Error("--current-home must be the configuration repository root");
   if (revision) {
@@ -494,6 +494,21 @@ async function snapshotCurrent(home: string, destination: string, mekugiBinary: 
   if (!(await realpath(dirname(configPath))).startsWith(`${destination}/`)) throw new Error("setup configuration directory resolves outside its snapshot");
   await rm(configPath, { force: true });
   await writeFile(configPath, config, { mode: 0o600 });
+  // Native Codex loads .env over Docker's environment, including the sidecar route.
+  const dotenvPath = join(destination, ".codex/.env");
+  let omittedProxySettings = false;
+  if (networkPolicy.closed_book && await exists(dotenvPath)) {
+    const dotenv = await readSnapshotConfig(destination, await realpath(home), ".codex/.env");
+    // Match whole assignments so quoted multiline values stay intact.
+    const assignment = /^[ \t]*(?:export[ \t]+)?([\w.]+)[ \t]*=[ \t]*(?:"(?:\\.|[^"\\])*"|'[^']*')?[^\r\n]*(?:\r?\n|$)/gm;
+    const filtered = dotenv.replace(assignment, (line, key: string) =>
+      /^(?:https?|all|no)_proxy$/i.test(key) ? "" : line);
+    if (filtered !== dotenv) {
+      await rm(dotenvPath);
+      await writeFile(dotenvPath, filtered, { mode: 0o600 });
+      omittedProxySettings = true;
+    }
+  }
   const mekugiConfigPath = join(destination, ".config/mekugi/config.toml");
   let omittedMekugiReviewers = false;
   if (revision && mekugiBinary && await exists(mekugiConfigPath)) {
@@ -526,6 +541,7 @@ async function snapshotCurrent(home: string, destination: string, mekugiBinary: 
     revision && !overlayTracked ? "configuration repository shallow-fetched at the selected commit; no working-tree overlay" : "configuration repository independently captured with current tracked working-tree changes overlaid",
     "project trust entries replaced with /workspace",
     "Bash login profile restores task Python PATH after user shell initialization",
+    ...(omittedProxySettings ? [".codex/.env: host proxy settings omitted for closed-book sidecar routing"] : []),
     ...(omittedMekugiReviewers ? [".config/mekugi/config.toml: obsolete orchestration.reviewers omitted for shared Mekugi runtime compatibility; original retained in the selected configuration commit"] : []),
     ...(includeRuntimeSupplements ? [
       "untracked home files excluded except explicit runtime supplements; no host auth, session history or Mekugi state copied",
@@ -868,7 +884,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   await mkdir(currentTemplate, { recursive: true });
   const captureSetup = async (template: string, revision: string | undefined, supplementHome: string, overlayTracked = false) => {
     if (revision !== "stock") return snapshotCurrent(options.currentHome, template,
-      isolatedGuidance ? undefined : mekugiBinary, miseBinary, !isolatedGuidance, reviewTreatment, revision, supplementHome, overlayTracked, runtimeHome);
+      isolatedGuidance ? undefined : mekugiBinary, miseBinary, !isolatedGuidance, networkPolicy, reviewTreatment, revision, supplementHome, overlayTracked, runtimeHome);
     await mkdir(join(template, ".codex"), { recursive: true });
     await writeFile(join(template, ".codex/config.toml"), minimalCodexConfig(model, reasoningEffort), { mode: 0o600 });
     for (const path of TOOL_SETUP_PATHS.filter(path => path !== ".local/bin/mise")) {

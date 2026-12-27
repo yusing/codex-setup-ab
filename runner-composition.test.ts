@@ -301,6 +301,9 @@ test.each(["codex", "mekugi"] as const)("setup commits freeze both revisions wit
   const setupHome = join(root, `revision-home-${launcher}`);
   await cp(home, setupHome, { recursive: true, verbatimSymlinks: true });
   const configPath = join(setupHome, ".codex/config.toml");
+  const keptEnv = '# HTTPS_PROXY=example\nNOTE="first\nNO_PROXY=literal"\nCUSTOM_PROXY=keep\n';
+  const hostEnv = keptEnv + 'HTTP_PROXY=http://host\nexport https_proxy = "http://host"\r\nALL_PROXY=socks5://host\nno_proxy=*';
+  await file(join(setupHome, ".codex/.env"), hostEnv);
   const historicalConfig = join(setupHome, "historical-config.toml");
   const originalConfig = 'model_instructions_file = "/missing/setup-instructions.md"\n' + await readFile(configPath, "utf8");
   await file(historicalConfig, originalConfig);
@@ -312,7 +315,7 @@ test.each(["codex", "mekugi"] as const)("setup commits freeze both revisions wit
   await symlink(join(setupHome, "historical-mekugi.toml"), join(setupHome, ".config/mekugi/config.toml"));
   await file(join(setupHome, ".local/bin/codex"), "#!/bin/sh\necho historical-codex\n", 0o755);
   await file(join(setupHome, ".local/bin/check_project"), "#!/bin/sh\necho setup-utility\n", 0o755);
-  await checked(["git", "-C", setupHome, "add", "-f", ".local/bin/codex", ".local/bin/check_project", ".codex/config.toml", "historical-config.toml", ".config/mekugi/config.toml", "historical-mekugi.toml"]);
+  await checked(["git", "-C", setupHome, "add", "-f", ".codex/.env", ".local/bin/codex", ".local/bin/check_project", ".codex/config.toml", "historical-config.toml", ".config/mekugi/config.toml", "historical-mekugi.toml"]);
   await checked(["git", "-C", setupHome, "commit", "-m", "historical config and launcher"]);
   const first = (await checked(["git", "-C", setupHome, "rev-parse", "HEAD"])).stdout.trim();
   await rm(configPath);
@@ -339,7 +342,9 @@ test.each(["codex", "mekugi"] as const)("setup commits freeze both revisions wit
   const a = join(run, state.arms.stock.home_template);
   const b = join(run, state.arms.current.home_template);
   expect(await readFile(join(a, ".codex/AGENTS.md"), "utf8")).toBe("fixture\n");
+  expect(await readFile(join(setupHome, ".codex/.env"), "utf8")).toBe(hostEnv);
   for (const snapshot of [a, b]) {
+    expect(await readFile(join(snapshot, ".codex/.env"), "utf8")).toBe(keptEnv);
     expect(await readFile(join(snapshot, ".codex/config.toml"), "utf8")).not.toContain("dirty live config");
     expect((Bun.TOML.parse(await readFile(join(snapshot, ".codex/config.toml"), "utf8")) as Record<string, unknown>).projects).toEqual({ "/workspace": { trust_level: "trusted" } });
     if (launcher === "mekugi") {
@@ -396,6 +401,7 @@ test.each(["codex", "mekugi"] as const)("setup commits freeze both revisions wit
   }
   const launches = calls.filter(line => (line.includes(" exec --json ") || line.includes(" headless --yolo ")));
   expect(launches).toHaveLength(2);
+  expect(launches.every(line => line.includes("HTTPS_PROXY=http://egress-proxy:3128"))).toBe(true);
   expect(launches.every(line => line.includes(" --workdir /workspace "))).toBe(true);
   expect(launches.every(line => line.includes(" mise exec -- "))).toBe(true);
   expect(launches.every(line => line.includes('export PATH="/opt/task-deps/python/bin:/usr/local/bin:$PATH"; exec "$@"'))).toBe(true);
