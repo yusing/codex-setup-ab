@@ -69,6 +69,29 @@ Docker network with a provider-only allowlisting egress proxy; add extra hostnam
 `--egress-allowlist host1,host2`, or pass `--network-policy online-unrestricted` to
 allow direct external candidate networking).
 
+## Keep the host runner alive
+
+Docker runs the candidates. The host CLI owns their output streams,
+cleanup, patch collection, grading and reporting. A background command
+in a disposable agent session can lose its host process even if both
+containers later exit successfully. A scheduled check does not keep the
+command alive.
+
+For an unattended run, start the **whole** `launch` command under a
+persistent job manager or use a long-lived workbench server. Use a
+one-shot job without automatic retries. Set the repository as the working
+directory, pass required paths explicitly and keep credentials out of
+command arguments and logs. Verify the job is running independently of
+the launching session and save its job ID and printed run directory.
+
+At the scheduled check, compare the job state with `run.json` and
+`reports/report.json`. A stale `running` value or a successful Docker
+exit alone does not establish completion. If the host process died before
+capture, preserve the stopped containers, workspaces and logs. Do not
+restart paid execution to collect results. `finish` requires completed
+candidate execution and a failed finishing stage; it cannot reconstruct
+missing captures.
+
 ## Find and inspect retained evidence
 
 Prefer the absolute directory from the Web UI's **Copy evidence reference** action.
