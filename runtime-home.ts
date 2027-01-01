@@ -59,7 +59,7 @@ async function imageId(docker: string, reference: string, signal?: AbortSignal):
 export async function runtimeHomeMounts(
   home: string,
   profile?: string,
-  options?: { mountConfig?: boolean },
+  options?: { mountConfig?: boolean; omitAuth?: boolean },
 ): Promise<string[]> {
   const codex = join(home, ".codex");
   const paths = ["sessions", "archived_sessions", "log"];
@@ -67,7 +67,7 @@ export async function runtimeHomeMounts(
   const profileFile = profile && !options?.mountConfig ? `${profile}${CONFIG_PROFILE_SUFFIX}` : undefined;
   return ["-e", "CODEX_SQLITE_HOME=/runtime-state/codex", "-v", `${codex}:/runtime-state/codex`,
     ...paths.flatMap(path => ["-v", `${join(codex, path)}:/home/ubuntu/.codex/${path}`]),
-    "-v", `${join(codex, "auth.json")}:/home/ubuntu/.codex/auth.json`,
+    ...(options?.omitAuth ? [] : ["-v", `${join(codex, "auth.json")}:/home/ubuntu/.codex/auth.json`]),
     ...(options?.mountConfig ? ["-v", `${join(codex, "config.toml")}:/home/ubuntu/.codex/config.toml:ro`] : []),
     ...(profileFile ? ["-v", `${join(codex, profileFile)}:/home/ubuntu/.codex/${profileFile}:ro`] : [])];
 }
@@ -110,7 +110,7 @@ async function pluginSeed(runDir: string, state: RunState, auth: string, docker:
 }
 
 export async function prepareRuntimeHome(options: {
-  runDir: string; state: RunState; template: string; auth: string; docker: string;
+  runDir: string; state: RunState; template: string; auth?: string; docker: string;
   identity: unknown; sourceHome?: string; signal?: AbortSignal;
   baseImage?: string; skills?: Record<string, boolean>;
 }): Promise<Image> {
@@ -120,7 +120,7 @@ export async function prepareRuntimeHome(options: {
     ? Bun.TOML.parse(await configFile.text()) as { features?: { plugins?: boolean } }
     : undefined;
   const runtimeBase = options.baseImage ?? dependencyImage(state);
-  const base = config?.features?.plugins === false ? runtimeBase
+  const base = !options.auth || config?.features?.plugins === false ? runtimeBase
     : await pluginSeed(runDir, state, options.auth, docker, runtimeBase, signal);
   const key = digest({ version: 3, base, skills: options.skills, setup: options.identity, sourceHome: options.sourceHome, operator: state.operator });
   const pending = homePreparations.get(state) ?? new Map<string, Promise<Image>>();

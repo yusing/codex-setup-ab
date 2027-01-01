@@ -43,7 +43,7 @@ function assertPublishedMeasurement(metered: MeteredRollouts, published: Partial
 async function importMeasurement(root: string, state: RunState, arm: string, pricing: PricingSnapshot,
   published: Partial<MeteredRollouts> | undefined, metricsPath?: string): Promise<MeteredRollouts> {
   const home = state.arm_attempts?.[arm]?.codex_home ?? join(dirname(state.arms[arm].repository), "home/ubuntu/.codex");
-  const metered = await meterRollouts(artifactPath(root, home), pricing);
+  const metered = await meterRollouts(artifactPath(root, home), pricing, undefined, state.arm_settings?.[arm]?.provider);
   if (published?.agents?.some(agent => agent.method === "mekugi_capture.provider_attempts")) {
     if (!metricsPath) throw new Error("published provider usage is missing its retained metrics");
     // Preserve the source's sealed capture-validation status while reproducing
@@ -77,7 +77,7 @@ export function parseArmImports(value: unknown): ArmImport[] {
 function comparisonIdentity(state: RunState) {
   return { profile: state.profile, base: state.source.base_commit, tree: state.source.base_tree,
     forbidden: state.source.forbidden_commit, task: state.task.sha256, criteria: state.criteria?.sha256,
-    model: state.execution.model, effort: state.execution.reasoning_effort, tier: state.execution.service_tier,
+    provider: state.execution.provider, model: state.execution.model, effort: state.execution.reasoning_effort, tier: state.execution.service_tier,
     image: state.image_id,
     codex: state.runtime_tools.codex_sha256, host: state.runtime_tools.codex_code_mode_host_sha256,
     resources: { cpus: state.resource_limits.cpus, memory: state.resource_limits.memory, pids_limit: state.resource_limits.pids_limit ?? DEFAULT_PIDS_LIMIT },

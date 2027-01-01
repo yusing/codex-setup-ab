@@ -21,6 +21,7 @@ import { sha256, writeState } from "./state";
 import { DEFAULT_PIDS_LIMIT, MIN_PIDS_LIMIT, type RunState, type BenchmarkProfile, type CodexLauncher, type ReasoningEffort, type JudgeReport, type RunawayGuardConfig, type NetworkPolicy, type NetworkPolicyMode } from "./types";
 import { normalizeRunawayGuardConfig } from "./runaway-guard";
 import { homedir } from "node:os";
+import { agyBinary, googleProviders, GOOGLE_HOSTS } from "./google-provider";
 import { buildNetworkPolicy } from "./egress-proxy";
 import { isValidProfileName, profileEndpointInfo, resolveCodexProfile } from "./profiles";
 
@@ -204,6 +205,12 @@ function validatePairedMekugiComparison(comparison: RunState["comparison"], limi
 export async function verifyPreparedInputs(runDir: string, state: RunState, purpose: "execution" | "judging" = "execution"): Promise<void> {
   validateArmSettings(state, "retained");
   const runtime = state.runtime_tools.mekugi_runtime;
+  const providers = googleProviders(state.arm_settings);
+  if (providers.length && !runtime
+      || providers.includes("gemini-web") && !runtime?.some(file => file.name === "gemini-web.ts")
+      || providers.includes("agy") && !state.runtime_tools.agy_sha256) {
+    throw new Error("Incompatible or incomplete Mekugi provider runtime; prepare a fresh run");
+  }
   const execSource = state.runtime_tools.mekugi_exec_source;
   const execHash = state.runtime_tools.mekugi_exec_sha256;
   const companion = runtime?.find(file => file.name === "mekugi-exec");
@@ -252,12 +259,12 @@ export async function verifyPreparedInputs(runDir: string, state: RunState, purp
   if (pairedMekugi || commitComparison && state.execution.current_launcher === "mekugi") {
     if (state.arms.current.home_template !== "snapshots/current/home/ubuntu") throw new Error(`${state.comparison} setup identity changed`);
     for (const arm of armNames(state)) {
-      if (state.comparison === "custom" && state.arms[arm].launcher !== "mekugi") continue;
+      if (state.arm_settings?.[arm]?.provider || state.comparison === "custom" && state.arms[arm].launcher !== "mekugi") continue;
       const item = state.mekugi_exports_by_arm?.[arm];
       const exportRoot = state.arms[arm].repository.startsWith("sessions/") ? join(dirname(state.arms[arm].repository), "exports") : `artifacts/${arm}/mekugi`;
       if (!item || item.capture !== join(exportRoot, "capture.jsonl") || item.metrics !== join(exportRoot, "metrics.json")) throw new Error(`${state.comparison} per-arm exports changed`);
     }
-    if (state.comparison !== "custom" && (state.mekugi_exports_by_arm!.stock!.validator.sha256 !== state.mekugi_exports_by_arm!.current!.validator.sha256
+    if (state.comparison !== "custom" && !providers.length && (state.mekugi_exports_by_arm!.stock!.validator.sha256 !== state.mekugi_exports_by_arm!.current!.validator.sha256
       || state.mekugi_exports_by_arm!.stock!.reader.sha256 !== state.mekugi_exports_by_arm!.current!.reader.sha256)) throw new Error(`${state.comparison} export validation identity changed`);
   }
   const stockMekugi = state.comparison === "stock-mekugi";
@@ -679,6 +686,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   if (comparison !== "custom" && options.arms) throw new Error("--arms requires custom comparison");
   const keys = compositionKeys(customArms?.length ?? 2);
   const armSettings = options.armSettings ? parseArmSettings(options.armSettings, keys) : undefined;
+  const providers = googleProviders(armSettings);
   const commitComparison = comparison === "setup-commits" || comparison === "custom";
   if ((comparison === "setup-commits") !== Boolean(options.setupACommit && options.setupBCommit)
     || comparison !== "setup-commits" && Boolean(options.setupACommit || options.setupBCommit)) {
@@ -738,6 +746,9 @@ export async function prepare(options: PrepareOptions): Promise<string> {
     extraHttpPorts: profileHttpPorts.length ? profileHttpPorts : undefined,
     extraConnectPorts: profileConnectPorts.length ? profileConnectPorts : undefined,
   });
+  if (networkPolicy.closed_book && providers.length) {
+    networkPolicy.provider_hosts = Object.fromEntries(providers.map(provider => [provider, GOOGLE_HOSTS[provider]]));
+  }
   const needsMekugi = currentLauncher === "mekugi";
   if (options.mekugiBinary && !needsMekugi) throw new Error("--mekugi-bin requires a Mekugi launcher treatment");
   if (!REASONING_EFFORTS.includes(reasoningEffort)) throw new Error(`reasoning effort must be one of: ${REASONING_EFFORTS.join(", ")}`);
@@ -874,7 +885,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   // A captured Go build still uses the already-installed native runtime. Do not
   // compile Rust or confuse its companion with the standalone Codex tool host.
   const mekugiRuntime = mekugiBinary ? await snapshotMekugiRuntime(runDir, mekugiBinary,
-    build ? dirname(await realpath(defaultMekugiBinary)) : dirname(mekugiBinary), mekugiExec) : undefined;
+    build ? dirname(await realpath(defaultMekugiBinary)) : dirname(mekugiBinary), mekugiExec, providers.includes("gemini-web")) : undefined;
   if (mekugiRuntime && (mekugiRuntime.find(file => file.name === "mekugi")!.sha256 !== mekugiSha256
       || mekugiRuntime.find(file => file.name === "mekugi-exec")?.sha256 !== mekugiExecSha256)) {
     throw new Error("Mekugi changed during preparation");
@@ -955,7 +966,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   progress(commitComparison ? "captured selected setups with shared runtime tools" : "captured repository-based current and minimal stock setup templates");
 
   let mekugiExports: RunState["mekugi_exports"];
-  if (mekugiBinary && options.mekugiSource) {
+  if (mekugiBinary && options.mekugiSource && (pairedExports || !armSettings?.current?.provider)) {
     const validatorPath = "snapshots/runtime/analyze_capture.py";
     const readerPath = "snapshots/runtime/benchmark_jsonl.py";
     await writeFile(join(runDir, readerPath), MEKUGI_EXPORT_SCRIPTS["benchmark_jsonl.py"]);
@@ -966,7 +977,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
       reader: { path: readerPath, sha256: await sha256(join(runDir, readerPath)) } };
   }
   const mekugiExportsByArm: RunState["mekugi_exports_by_arm"] = pairedExports && mekugiExports
-    ? Object.fromEntries(keys.filter((_, index) => !customArms || customArms[index]!.launcher === "mekugi").map(arm => [arm, {
+    ? Object.fromEntries(keys.filter((key, index) => !armSettings?.[key]?.provider && (!customArms || customArms[index]!.launcher === "mekugi")).map(arm => [arm, {
       ...mekugiExports!, capture: join(dirname(repositories[arm]), "exports/capture.jsonl"), metrics: join(dirname(repositories[arm]), "exports/metrics.json"),
     }])) : undefined;
   if (pairedExports) mekugiExports = undefined;
@@ -1025,6 +1036,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
       mekugi_exec_source: mekugiExec ? "snapshots/runtime/mekugi-exec" : undefined, mekugi_exec_sha256: mekugiExecSha256,
       mekugi_source: frozenMekugi, mekugi_sha256: mekugiSha256, mekugi_in_image: needsMekugi || undefined,
       mekugi_runtime: mekugiRuntime,
+      ...(providers.includes("agy") ? { agy_sha256: (await agyBinary()).hash } : {}),
     },
     operator: { uid: 1000, gid: 1000 },
     arms: customArms ? Object.fromEntries(keys.map((arm, index) => [arm, { repository: repositories[arm], home_template: `snapshots/${arm}/home/ubuntu`, launcher: customArms[index]!.launcher }])) : {

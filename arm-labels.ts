@@ -2,7 +2,7 @@ import type { ArmName, RunState } from "./types";
 
 export const presentationLabel = (index: number): string => index === 0 ? "A" : index === 1 ? "B" : `Setup ${index + 1}`;
 
-export function armLabels(state: Pick<RunState, "comparison" | "execution" | "setup_revisions"> & Partial<Pick<RunState, "arms" | "imported_arms">>): Record<ArmName, string> {
+export function armLabels(state: Pick<RunState, "comparison" | "execution" | "setup_revisions"> & Partial<Pick<RunState, "arms" | "imported_arms" | "arm_settings">>): Record<ArmName, string> {
   if (state.imported_arms) {
     const labels = { ...armLabels({ ...state, imported_arms: undefined }),
       ...Object.fromEntries(Object.entries(state.imported_arms).map(([arm, source]) => [arm, source.label])) };
@@ -12,6 +12,13 @@ export function armLabels(state: Pick<RunState, "comparison" | "execution" | "se
       if (Object.entries(baseLabels).some(([other, label]) => other !== arm && label === source.label)) {
         labels[arm as ArmName] = `${source.label} · run ${source.source_run_id}`;
       }
+    }
+    return labels;
+  }
+  if (state.arm_settings && Object.values(state.arm_settings).some(s => s.provider)) {
+    const labels = armLabels({ ...state, arm_settings: undefined });
+    for (const [arm, { provider }] of Object.entries(state.arm_settings)) {
+      if (provider && labels[arm]) labels[arm] = labels[arm].replace("Codex + Mekugi", provider === "agy" ? "AGY + Mekugi" : "Gemini Web + Mekugi");
     }
     return labels;
   }

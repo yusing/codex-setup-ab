@@ -106,13 +106,15 @@ function profileList() {
     ? config.profiles
     : [{ id: null, providerId: "openai", isDefault: true }];
 }
-function profileChoices(list = profileList()) {
+function profileChoices() {
+  const list = profileList();
   const counts = new Map();
   for (const item of list) counts.set(item.providerId, (counts.get(item.providerId) || 0) + 1);
-  return list.map(item => {
+  const profiles = list.map(item => {
     const duplicate = (counts.get(item.providerId) || 0) > 1;
     return [item.id ?? "", duplicate && item.id ? item.providerId + " (" + item.id + ")" : item.providerId];
   });
+  return [...profiles, ["@agy", "Antigravity (AGY)"], ["@gemini-web", "Gemini Web"]];
 }
 function profileMeta(id) {
   return profileList().find(item => (item.id ?? "") === (id || ""));
@@ -122,6 +124,17 @@ function syncArmProfile(row, resetModel = false) {
   const modelSelect = armInput(row, "model");
   const effortSelect = armInput(row, "reasoning-effort");
   const hint = row.querySelector(".profile-hint");
+  const supported = armValue(row, "launcher") === "mekugi" && $("f-preset").value !== "duplicate-output";
+  for (const option of profileSelect.options) if (option.value.startsWith("@")) option.hidden = !supported;
+  if (!supported && profileSelect.value.startsWith("@")) profileSelect.selectedIndex = 0;
+  const native = profileSelect.value.startsWith("@");
+  for (const input of [modelSelect, effortSelect]) input.closest(".field").hidden = native;
+  const providerModel = armInput(row, "provider-model");
+  providerModel.closest(".field").hidden = !native;
+  providerModel.disabled = !native;
+  providerModel.closest(".arm-model-row").classList.toggle("has-profile", !native);
+  if (resetModel) providerModel.value = "";
+  providerModel.closest(".field").querySelector("label").textContent = profileSelect.value === "@gemini-web" ? "Gemini Web mode (number)" : "AGY model ID";
   const selected = profileMeta(profileSelect.value);
   if (hint) {
     hint.textContent = selected?.baseUrl || "";
@@ -165,11 +178,15 @@ function armSettings(row) {
     cpus: armValue(row, "cpus"), memory: armValue(row, "memory"), timeout_seconds: Number(armValue(row, "run-timeout")),
     parallel_work: armInput(row, "parallel-work").checked,
   };
-  delete settings.profile; delete settings.auto_compact_limit; delete settings.mekugi_flags; delete settings.skills;
+  delete settings.provider; delete settings.profile; delete settings.auto_compact_limit; delete settings.mekugi_flags; delete settings.skills;
   const profile = armInput(row, "profile") && !armInput(row, "profile").disabled ? armValue(row, "profile") : "";
-  if (profile) settings.profile = profile;
+  if (profile.startsWith("@")) {
+    settings.provider = profile.slice(1);
+    settings.model = armValue(row, "provider-model").trim();
+    delete settings.reasoning_effort;
+  } else if (profile) settings.profile = profile;
   if (armValue(row, "compact").trim()) settings.auto_compact_limit = Number(armValue(row, "compact"));
-  if (armValue(row, "launcher") === "mekugi") {
+  if (!settings.provider && armValue(row, "launcher") === "mekugi") {
     settings.mekugi_flags = MEKUGI_TOGGLES.filter(([name]) => !armInput(row, name).disabled).map(([name]) => "--" + name + "=" + armInput(row, name).checked);
     for (const name of MEKUGI_VALUES) if (armValue(row, name).trim()) settings.mekugi_flags.push("--" + name + "=" + armValue(row, name).trim());
   }
@@ -210,6 +227,7 @@ function restoreArmsDraft() {
   for (const arm of draft.arms) {
     const row = addCustomArm(undefined, undefined, obj(arm.originalSettings));
     row.skillOverrides = Object.fromEntries(Object.entries(obj(arm.skills)).filter(([, value]) => typeof value === "boolean"));
+    if (typeof arm.fields.launcher === "string") armInput(row, "launcher").value = arm.fields.launcher;
     const savedProfile = arm.fields.profile;
     if (typeof savedProfile === "string" && armInput(row, "profile")) {
       const profileSelect = armInput(row, "profile");
@@ -255,10 +273,10 @@ function addCustomArm(launcher = "mekugi", revision = "HEAD", settings = {}) {
     + sel("Guidance", "setup", [["stock", "Minimal"], ["current", "Current tracked setup"], ["revision", "Setup commit"]], revision === "worktree" ? "current" : ["stock", "current"].includes(revision) ? revision : "revision")
     + f("Setup revision", "revision", ["stock", "current"].includes(revision) ? "HEAD" : revision)
     + '</div><div class="grid arm-model-row has-profile">'
-    + '<div class="field profile-field"><label for="' + prefix + '-profile">Profile (-p)</label><select id="' + prefix + '-profile" name="profile">'
+    + '<div class="field profile-field"><label for="' + prefix + '-profile">Provider or profile</label><select id="' + prefix + '-profile" name="profile">'
     + (() => {
       const choices = profileChoices();
-      const initial = settings.profile || "";
+      const initial = settings.provider ? "@" + settings.provider : settings.profile || "";
       if (initial && !choices.some(([id]) => id === initial)) choices.push([initial, initial]);
       return choices.map(([key, text]) => '<option value="' + esc(key) + '"' + (key === initial ? " selected" : "") + ">" + esc(text) + "</option>").join("");
     })()
@@ -269,6 +287,7 @@ function addCustomArm(launcher = "mekugi", revision = "HEAD", settings = {}) {
       if (initialModel && !options.some(([id]) => id === initialModel)) options.unshift([initialModel, initialModel]);
       return options;
     })(), settings.model || profileMeta(settings.profile || "")?.model || config.defaults.model)
+    + f("Provider model ID", "provider-model", settings.provider ? settings.model : "")
     + sel("Reasoning effort", "reasoning-effort", config.reasoningEfforts.map(value => [value, words(value)]), settings.reasoning_effort || task.effort)
     + '</div><details class="arm-mekugi advanced" open><summary>Mekugi behavior</summary><div class="toggle-list">'
     + MEKUGI_TOGGLES.map(([name, label]) => cb(label, name, true)).join("")
@@ -436,7 +455,7 @@ function updateCombination() {
     guidance.hidden = preset !== "custom" && armValue(row, "setup") !== "revision";
     guidance.classList.toggle("single-field", preset !== "custom" || armValue(row, "setup") !== "revision");
     if (row.querySelector(".profile-field")) syncArmProfile(row, false);
-    row.querySelector(".arm-mekugi").hidden = launcher !== "mekugi";
+    row.querySelector(".arm-mekugi").hidden = launcher !== "mekugi" || armValue(row, "profile").startsWith("@");
     const dedup = armInput(row, "deduplicate-output"); dedup.disabled = preset === "duplicate-output";
     if (dedup.disabled) dedup.checked = index === 1;
     row.querySelector(".evaluation-baseline").hidden = !reuse || imported;

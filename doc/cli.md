@@ -20,9 +20,8 @@ the full command and option list.
 ## Prerequisites and build
 
 You need Bun 1.4+, Git, Docker with BuildKit, access to the source commit, and Python 3
-(for Mekugi export validation). Inference also requires a mode-0600 Codex `auth.json`.
-You do not need Codex installed on the
-host.
+(for Mekugi export validation). Codex arms and semantic judges also need
+a mode-0600 Codex `auth.json`. You do not need Codex installed on the host.
 
 The Ubuntu 26.04 image installs standalone Codex and its matching Code Mode companion
 from the pinned GitHub release installer (`CODEX_RELEASE=0.178.0` and verified
@@ -201,6 +200,45 @@ Mekugi build that supports the switch. Skills are setup-level selections.
 Repository-local selections keep `skills-mgr`'s normal precedence. See the
 [preparation contract](contract.md#prepare-an-isolated-pair) for runtime supplements,
 models, reasoning, and resource controls.
+
+### Antigravity and Gemini Web
+
+Select **Mekugi** as the launcher, then choose **Antigravity (AGY)** or
+**Gemini Web** under **Provider or profile**. Enter the exact AGY model ID
+from the ACP session or a numeric Gemini Web mode from the model catalog.
+For example, if your catalog lists mode 72, prepare without inference:
+
+```sh
+./dist/codex-ab launch --preset stock-mekugi --prepare-only \
+  --mekugi-bin ~/.local/bin/mekugi \
+  --arm-settings '{"current":{"provider":"gemini-web","model":"72"}}'
+```
+
+For AGY, replace the settings with the following, using your model ID:
+
+```json
+{"current":{"provider":"agy","model":"<ACP model ID>"}}
+```
+
+Use the [installed native runtime](#installed-mekugi-runtime) and run Docker
+locally. The host credential must be a private, nonempty regular file
+owned by the operator (mode 0600). Preflight checks the file, not whether
+Google will accept it.
+
+- **AGY**: Install `agy` on PATH and run `agy login`. The default file is
+  `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`. Override it
+  with `CODEX_AB_AGY_AUTH_FILE`. Prepare again after upgrading `agy`.
+- **Gemini Web**: Keep the bundled `gemini-web.ts` beside `mekugi`. Connect
+  Mekugi Devbox in Gemini Web and sync accounts in Mekugi. The runner uses
+  `GEMINI_COOKIE_FILE` or `$XDG_STATE_HOME/mekugi/gemini/cookies.json`
+  (state home defaults to `~/.local/state`). Keep the host turn bridge
+  running as the same user with the same host `/tmp` as the eval runner.
+
+Omit Codex profiles, per-arm reasoning effort and Mekugi headless flags
+for these arms. Do not combine them with `duplicate-output`,
+`--protect-mekugi` or `--max-total-tokens`. AGY also cannot enforce
+`--stuck-loop-limit`. The harness can verify patches and report timings,
+but cannot rank costs or declare an overall winner without billable usage.
 
 ## Repeat a pinned comparison
 

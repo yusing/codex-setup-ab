@@ -82,7 +82,8 @@ Prepare options:
   --setup-a-commit REF  baseline setup commit in --current-home (setup-commits)
   --setup-b-commit REF  treatment setup commit in --current-home (setup-commits)
   --review-treatment DIR  four-file reviewer overlay applied only to the current snapshot
-  --arm-settings JSON  per-arm model, reasoning, resources, Mekugi flags and setup skills
+  --arm-settings JSON  per-arm provider, model, reasoning, resources, Mekugi flags and setup skills
+                       Mekugi: provider "agy" with ACP model ID or "gemini-web" with numeric mode as a string
   --arms JSON          ordered custom launcher/setup configurations
   --comparison NAME    stock-current (default), custom, setup-commits, same-setup, stock-mekugi, or duplicate-output
   --auto-compact-limit N shared positive token limit for both stock-mekugi arms

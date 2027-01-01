@@ -19,6 +19,11 @@ provenance, criteria, and qualification limits.
 Presets initialize controls; explicit per-arm settings may vary model, reasoning effort,
 resources, Mekugi behavior, parallel-work instructions, and setup-skill selection.
 
+Mekugi arms can also use [Antigravity or Gemini Web](cli.md#antigravity-and-gemini-web)
+instead of Codex. This changes the provider and execution path, not just
+the launcher. Patch checks and assessment remain available. Missing usage
+prevents a paired cost ranking and an overall winner.
+
 | Selector | Guidance and launcher treatment |
 | --- | --- |
 | `stock-current` | Minimal direct Codex versus the audited tracked current-home setup, using Codex or Mekugi. |

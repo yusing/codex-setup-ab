@@ -1044,11 +1044,16 @@ test("arm tabs serialize independent execution, Mekugi and skill settings throug
   expect(body.options["mekugi-flags"]).toBeUndefined();
   expect(configuration.prepareOnly).toBe(true);
   rows[1]!.inputs.setup!.value = "current";
+  rows[0]!.inputs.profile = { value: "@agy" };
+  rows[0]!.inputs["provider-model"] = { value: "example-model" };
+  rows[1]!.inputs.profile = { value: "@gemini-web" };
+  rows[1]!.inputs["provider-model"] = { value: "72" };
   const worktree = runInNewContext(source + '\nlaunchRequest()', {
     document: { getElementById: (id: keyof typeof elements) => elements[id] },
     FormData: class { *[Symbol.iterator]() { yield ["preset", "custom"]; yield ["task", "nvm-download-no-eval"]; yield ["current-home", "/config"]; yield ["runtime-home", "/runtime"]; } },
   });
-  expect(launchConfiguration(worktree.options).prepare).toMatchObject({ currentHome: "/config", runtimeHome: "/runtime", arms: [{ setup_commit: "HEAD" }, { setup_commit: "worktree" }] });
+  expect(launchConfiguration(worktree.options).prepare).toMatchObject({ currentHome: "/config", runtimeHome: "/runtime", arms: [{ setup_commit: "HEAD" }, { setup_commit: "worktree" }],
+    armSettings: { stock: { provider: "agy", model: "example-model" }, current: { provider: "gemini-web", model: "72" } } });
 });
 
 test("setup skill catalog distinguishes empty, invalid and inaccessible selections without launching work", async () => {

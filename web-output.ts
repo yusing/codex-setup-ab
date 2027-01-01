@@ -38,6 +38,7 @@ function markdown(text: string): string {
 
 export class SetupOutput {
   private messages = new Map<string, string>();
+  private acpText = "";
   private index = 0;
   private size = 0;
   private rendered: string | undefined;
@@ -62,6 +63,18 @@ export class SetupOutput {
       catch { continue; } // A bounded tail or a live write can contain an incomplete record.
       const headless = typeof event.method === "string";
       const payload = headless ? object(event.params) : event;
+      if (event.method === "session/update") {
+        const update = object(payload.update);
+        const text = object(update.content).text;
+        if (update.sessionUpdate === "agent_message_chunk" && typeof text === "string") {
+          this.acpText += text;
+          this.set("acp-message", `<article class="output-message">${markdown(this.acpText)}</article>`);
+        } else if (typeof update.toolCallId === "string") {
+          const status = update.status === "failed" ? "failed" : update.status === "completed" ? "completed" : "in progress";
+          this.set(update.toolCallId, `<p class="output-activity">Tool call ${status}</p>`);
+        }
+        continue;
+      }
       const item = object(payload.item);
       const type = event.method === "item/started" ? "item.started" : event.method === "item/completed" ? "item.completed"
         : event.method === "error" ? "error" : event.type;
@@ -89,6 +102,7 @@ export class SetupOutput {
     preview.messages = new Map(this.messages);
     preview.size = this.size;
     preview.index = this.index;
+    preview.acpText = this.acpText;
     preview.append(text);
     return preview.html();
   }
