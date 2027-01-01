@@ -63,7 +63,8 @@ untracked guidance to Git before preparation to include it.
   and plugin loading (skipping plugin prefetch). Before inference, each minimal arm
   verifies an empty skill inventory in its prepared workspace; a nonempty inventory or
   discovery error stops the run.
-- **Per-arm settings (`--arm-settings`)**: JSON mapping arm keys to independent `model`,
+- **Per-arm settings (`--arm-settings`)**: JSON mapping arm keys to independent
+  `provider` (omit for Codex), `profile`, `model`,
   `reasoning_effort`, `cpus`, `memory`, `timeout_seconds`, `auto_compact_limit`,
   `parallel_work`, `mekugi_flags`, and `skills` (booleans over the arm's setup registry;
   unchanged skills keep setup defaults/conditions, and repository-local `skills-mgr`
@@ -173,7 +174,18 @@ untracked guidance to Git before preparation to include it.
   4 GiB memory, and 30 minutes, subject to preset and per-arm settings. Final launch
   rechecks controls, setup templates, mounted tools, Bun provenance, and baseline
   identity.
-- **Launcher invocations**: Mekugi arms run `mekugi codex headless --yolo` (without
+- **Google providers**: [AGY and Gemini Web](cli.md#antigravity-and-gemini-web)
+  use one provider container per attempt. Only that container gets the
+  read-only host credential mount. It has no task checkout. The candidate
+  gets neither this mount nor a Codex auth file. In closed-book mode both
+  containers use the arm's proxy, which adds only that provider's Google
+  hosts to the common allowlist. Each container has the arm's limits.
+  - `agy` runs the hash-checked AGY binary through Mekugi's ACP connector
+    with Code Mode MCP in the candidate. Auth refreshes stay in tmpfs.
+  - `gemini-web` runs the native app server in the candidate and the pinned
+    adapter in the provider container. The host bridge can reach new turn
+    sockets without sharing its directory with the candidate.
+- **Codex launchers**: Mekugi arms run `mekugi codex headless --yolo` (without
   `codex` for third-party routing), admitting Main and children through Mekugi's
   server-owned runtime and retaining host JSONL plus its final logical-completion event.
   Stock arms run `codex exec --json`. Both receive the task on stdin and bypass hook
@@ -429,6 +441,9 @@ installations to remain unchanged after candidate execution.
   request coverage (reported explicitly). Pricing is snapshotted once with source, time,
   assumptions, and warnings; missing judge-attempt usage stays unknown and prevents a
   complete cost or winner.
+- **Google usage**: AGY turn summaries and Gemini Web context estimates
+  do not establish billable request coverage. Usage and pricing are marked
+  unavailable. These arms do not produce Codex headless capture exports.
 - **Mekugi exports**: Validated exports report compaction answerer, provider cost, and
   post-compaction cost (excluding prewarm); byte-only v7 exports reconcile transport
   bytes and provider usage without fabricating token or tool estimates.
