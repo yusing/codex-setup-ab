@@ -248,9 +248,9 @@ export async function runLaunch(o: CliOptions): Promise<string> {
     controller.signal.throwIfAborted();
     progress("Preparing isolated workspaces");
     let directory = await prepare({ ...config.prepare, imageCodex });
-    if (config.importArms) {
+    if (config.importArms || config.evaluation.mode === "none") {
       const state = await readState(directory);
-      state.planned_imports = config.importArms;
+      if (config.importArms) state.planned_imports = config.importArms;
       state.evaluation = config.evaluation;
       await writeState(directory, state);
     }
@@ -263,9 +263,11 @@ export async function runLaunch(o: CliOptions): Promise<string> {
     }
     controller.signal.throwIfAborted();
     if (!config.prepareOnly) {
-      progress("Starting preflight, agents, grading, and reporting");
+      progress(config.evaluation.mode === "none"
+        ? "Starting preflight, agents, and usage reporting (grading and judging skipped)"
+        : "Starting preflight, agents, grading, and reporting");
       if (config.count > 1) await runTrials({ directory, authFile: config.auth, dockerBin: config.docker, signal: controller.signal });
-      else await runBenchmark({ runDir: directory, importArms: config.importArms, authFile: config.auth, dockerBin: config.docker, signal: controller.signal });
+      else await runBenchmark({ runDir: directory, importArms: config.importArms, evaluationMode: config.evaluation.mode, evaluationBaselines: config.evaluation.baselines, authFile: config.auth, dockerBin: config.docker, signal: controller.signal });
     }
     controller.signal.throwIfAborted();
     return directory;

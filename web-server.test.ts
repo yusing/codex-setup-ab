@@ -1219,3 +1219,49 @@ test("Arms draft saves raw edits and skills without consent or credentials and t
   context.localStorage.setItem = () => { throw new Error("blocked"); };
   expect(() => runInNewContext(source + '\narmsDraftReady = true; saveArmsDraft();', context)).not.toThrow();
 });
+
+test("workbench offers model-only evaluation mode and renders ungraded token, cost, and wall-time metrics", async () => {
+  const source = (await (await fetch(origin + "/app.js")).text()).replace(/\ninit\(\);\s*$/, "");
+  expect(source).toContain('["none", "Model only (skip grading and judging)"]');
+  const input = {
+    entry: { id: "e1", kind: "pair", directory: "/run" },
+    state: {
+      status: "complete",
+      evaluation: { mode: "none" },
+      arms: { stock: {}, current: {} },
+      results: {
+        stock: { agent_elapsed_ms: 12500 },
+        current: { agent_elapsed_ms: 9400 },
+      },
+    },
+    report: {
+      evaluation: { mode: "none" },
+      evaluator_mode: "none",
+      judge_required: false,
+      measurement_complete: true,
+      winner: "none",
+      winner_reason: "Model-only run: grading and judging were skipped. Token, cost, and wall-time measurements are reported without a quality winner.",
+      arm_labels: { stock: "Codex (minimal setup)", current: "Codex (current-home setup)" },
+      baseline_differences_percent: { current: { agent_elapsed_ms: -24.8, estimated_api_usd: -20, input_tokens: 10, cached_input_tokens: 25, output_tokens: -10, command_seconds: -15 } },
+      arms: {
+        stock: { result: { agent_elapsed_ms: 12500 }, usage: { complete: true, totals: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 200, estimated_api_usd: 0.0125, command_seconds: 3.5 } } },
+        current: { result: { agent_elapsed_ms: 9400 }, usage: { complete: true, totals: { input_tokens: 1100, cached_input_tokens: 500, output_tokens: 180, estimated_api_usd: 0.01, command_seconds: 2.98 } } },
+      },
+    },
+  };
+  const html = runInNewContext(source + "\nresultContent(input)", { input });
+  expect(html).toContain("Model-only run (no grading or judging)");
+  expect(html).toContain("Measurement complete.");
+  expect(html).not.toContain("Behavioral grade");
+  expect(html).not.toContain("No criterion results recorded");
+  expect(html).not.toContain("Scored-attempt reliability");
+  expect(html).toContain("<th>Agent time</th>");
+  expect(html).toContain("12.5 s");
+  expect(html).toContain("9.4 s");
+  expect(html).toContain("<th>Estimated API cost</th>");
+  expect(html).toContain("$0.0125");
+  expect(html).toContain("<th>Input tokens</th>");
+  expect(html).toContain("<th>Cached input tokens</th>");
+  expect(html).toContain("<th>Output tokens</th>");
+  expect(html).toContain("<th>Command time</th>");
+});

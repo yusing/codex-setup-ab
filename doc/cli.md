@@ -419,8 +419,9 @@ Optional `bundle_sha256` pins a mapping; otherwise its current manifest is pinne
 
 | Evaluation choice | Effect |
 | --- | --- |
-| `--evaluation-mode reuse` (default) | Preserve imported grades/scores; adapt their checks only for fresh candidates. |
-| `--evaluation-mode fresh` | Regrade and blindly reassess all patches (required if historical assessment evidence is missing). |
+| `--evaluation-mode reuse` (default with imports) | Preserve imported grades/scores; adapt their checks only for fresh candidates. |
+| `--evaluation-mode fresh` (default without imports) | Grade and blindly assess all patches (required if historical assessment evidence is missing). |
+| `--evaluation-mode none` | Run model evaluation only; skip grading and judging while retaining token, cost, and wall-time metrics. |
 | `--evaluation-baselines '{"arm-4":"arm-3"}'` | Pick an imported baseline per fresh slot (omitted mappings use the last imported slot). |
 
 Reuse rankings require the same complete rubric across candidates; mixed rubrics omit a

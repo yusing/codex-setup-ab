@@ -721,14 +721,14 @@ export async function runPairUnlocked(options: RunOptions): Promise<RunState> {
   const runDir = resolve(options.runDir);
   const state = await readState(runDir);
   if (state.status !== "prepared") throw new Error(`run is ${state.status}; prepare a new run instead of resuming or restarting it`);
-  if (!state.criteria) throw new Error("run has no evaluator contract; prepare with --criteria");
+  options = { ...options, importArms: options.importArms ?? state.planned_imports };
+  state.evaluation = evaluationPlan(options.evaluationMode ?? state.evaluation?.mode,
+    options.evaluationBaselines ?? (options.evaluationMode === "fresh" || options.evaluationMode === "none" ? undefined : state.evaluation?.baselines), options.importArms, armNames(state));
+  if (!state.criteria && state.evaluation.mode !== "none") throw new Error("run has no evaluator contract; prepare with --criteria");
   if (state.fixed_verifier) {
     if (options.importArms?.length || state.planned_imports?.length || options.controlRun || state.evaluation?.mode === "reuse") throw new Error("fixed-verifier runs require fresh arms; historical fixed-verifier reuse is not supported");
     await verifyFixedInputs(runDir, state);
   }
-  options = { ...options, importArms: options.importArms ?? state.planned_imports };
-  state.evaluation = evaluationPlan(options.evaluationMode ?? state.evaluation?.mode,
-    options.evaluationBaselines ?? (options.evaluationMode === "fresh" ? undefined : state.evaluation?.baselines), options.importArms, armNames(state));
   if (options.importArms && (options.arm || options.controlRun || options.controlBundleSha256)) throw new Error("--import-arms cannot be combined with --arm or --control-run");
   if (options.controlRun && options.arm) throw new Error("--control-run selects the current treatment arm; do not pass --arm");
   if (Boolean(options.controlRun) !== Boolean(options.controlBundleSha256)) throw new Error("--control-run requires --control-bundle-sha256 and vice versa");
@@ -866,7 +866,8 @@ export async function runPairUnlocked(options: RunOptions): Promise<RunState> {
     }
     await writeState(runDir, state);
     const succeededArms = selectedArms.filter(arm => armExecutionSucceeded(state.results?.[arm]));
-    if (!controller.signal.aborted && succeededArms.length > 0) {
+    const skipEvaluation = state.evaluation?.mode === "none";
+    if (!controller.signal.aborted && !skipEvaluation && succeededArms.length > 0) {
       progress(succeededArms.length === selectedArms.length
         ? "all selected candidates captured; starting evaluator-only grading"
         : `${succeededArms.map(displayArm).join(", ")} captured; starting evaluator-only grading for succeeded arm(s)`);
@@ -883,11 +884,13 @@ export async function runPairUnlocked(options: RunOptions): Promise<RunState> {
       if (gradeFailures.length > 1) {
         throw new Error(gradeFailures.map(item => `${displayArm(item.arm)}: ${item.reason instanceof Error ? item.reason.message : String(item.reason)}`).join("; "));
       }
+    } else if (!controller.signal.aborted && skipEvaluation && succeededArms.length > 0) {
+      progress("candidate execution captured; skipping grading and judging (evaluation mode: none)");
     }
     const cleanup = await Promise.allSettled([...Object.values(internalNetworks), ...Object.values(providerNetworks)].map(network => network.remove()));
     const cleanupFailure = cleanup.find(item => item.status === "rejected");
     if (cleanupFailure?.status === "rejected") throw cleanupFailure.reason;
-    state.status = !controller.signal.aborted && selectedArms.every(arm => armExecutionSucceeded(state.results?.[arm]) && state.results![arm]!.grade) ? "complete" : "partial";
+    state.status = !controller.signal.aborted && selectedArms.every(arm => armExecutionSucceeded(state.results?.[arm]) && (skipEvaluation || state.results![arm]!.grade)) ? "complete" : "partial";
     await writeState(runDir, state);
     return state;
   } catch (error) {

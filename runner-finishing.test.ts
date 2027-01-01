@@ -59,6 +59,43 @@ test("benchmark owns semantic judging, audit and checksummed bundle", async () =
   await expect(runBenchmark({ runDir: run, authFile: auth, dockerBin: fake.path })).rejects.toThrow("prepare a new run");
 }, 30_000);
 
+test("evaluation mode none runs model arms and meters usage without grading or judging", async () => {
+  const run = await prepared();
+  const auth = join(root, "workflow-model-only-auth.json");
+  await file(auth, "{}\n", 0o600);
+  const fake = await fakeOwnedDocker(0);
+  const meter = spyOn(usage, "meterRollouts");
+  try {
+    await runBenchmark({ runDir: run, authFile: auth, dockerBin: fake.path, evaluationMode: "none" });
+    const completed = await readState(run);
+    expect(completed.status).toBe("complete");
+    expect(completed.finishing?.status).toBe("complete");
+    expect(completed.evaluation).toEqual({ mode: "none" });
+    expect(completed.judge).toBeUndefined();
+    expect(completed.results?.stock?.grade).toBeUndefined();
+    expect(completed.results?.current?.grade).toBeUndefined();
+    expect(completed.results?.stock?.agent_elapsed_ms).toBeGreaterThanOrEqual(0);
+    expect(completed.results?.current?.agent_elapsed_ms).toBeGreaterThanOrEqual(0);
+    expect(meter.mock.calls).toHaveLength(completed.selected_arms!.length);
+  } finally {
+    meter.mockRestore();
+  }
+  const report = JSON.parse(await readFile(join(run, "reports/report.json"), "utf8"));
+  expect(report.evaluation).toEqual({ mode: "none" });
+  expect(report.evaluator_mode).toBe("none");
+  expect(report.judge_required).toBe(false);
+  expect(report.checks_executed).toBe(false);
+  expect(report.judge_complete).toBe(true);
+  expect(report.judge_usage_complete).toBe(true);
+  expect(report.winner).toBe("none");
+  expect(report.winner_reason).toContain("Model-only run");
+  const markdown = await readFile(join(run, "reports/report.md"), "utf8");
+  expect(markdown).toContain("| skipped |");
+  const log = await readFile(fake.log, "utf8");
+  expect(log).not.toContain("/candidates/candidate-1:ro");
+  expect(log).not.toContain("-semantic-");
+}, 30_000);
+
 test("benchmark preserves a partial report and bundle after non-inference preparation failure", async () => {
   const run = await prepared();
   const auth = join(root, "workflow-failed-auth.json");

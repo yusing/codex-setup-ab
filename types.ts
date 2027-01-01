@@ -81,7 +81,7 @@ export interface ArmSettings {
   skills?: Record<string, boolean>;
 }
 export interface ArmImport { target_arm: ArmName; run_dir: string; arm: ArmName; bundle_sha256?: string }
-export interface EvaluationPlan { mode: "reuse" | "fresh"; baselines?: Record<ArmName, ArmName> }
+export interface EvaluationPlan { mode: "reuse" | "fresh" | "none"; baselines?: Record<ArmName, ArmName> }
 export const armNames = (state: Pick<RunState, "arms">): ArmName[] => Object.keys(state.arms);
 export const candidateIds = (count: number): CandidateId[] => Array.from({ length: count }, (_, index) => `candidate-${index + 1}` as const);
 

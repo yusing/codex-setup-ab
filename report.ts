@@ -282,16 +282,17 @@ export async function prepareReportUnlocked(runDirectory: string, options: Repor
       && behaviorEvidence[arm]?.evaluation_validity === "valid");
     const gatesComplete = valid && checksExecuted;
     const armUsageComplete = selectedArms.every(arm => usage[arm]?.complete === true);
-    const judgeComplete = !!state.fixed_verifier || state.judge?.status === "complete"
+    const evaluationSkipped = state.evaluation?.mode === "none";
+    const judgeComplete = evaluationSkipped || !!state.fixed_verifier || state.judge?.status === "complete"
       && typeof state.judge.finished_at === "string"
       && state.judge.passes.length === 2
       && state.judge.passes.every((pass, index) => pass.pass === index + 1)
       && state.judge.usage_homes.length === (state.judge.attempts?.length ?? 2)
       && typeof state.judge.agreement === "boolean";
-    const judgeUsageComplete = !!state.fixed_verifier || judgeUsage?.complete === true;
+    const judgeUsageComplete = evaluationSkipped || !!state.fixed_verifier || judgeUsage?.complete === true;
     const diagnosticsComplete = !(isPairedMekugiComparison(state.comparison) || state.comparison === "custom" && ARMS.some(isMekugi)) || (diagnosticsByArm !== null && ARMS.filter(isMekugi).every(arm => diagnosticsByArm[arm]?.status === "valid"));
     const comparisonExclusion = state.comparison === "journal-compaction" ? compactionComparisonExclusion(ARMS.map(arm => usage[arm]?.journal)) : null;
-    const measurementComplete = !comparisonExclusion && valid && state.finishing?.status !== "failed" && checksExecuted && armUsageComplete && judgeComplete && judgeUsageComplete && diagnosticsComplete;
+    const measurementComplete = !comparisonExclusion && valid && state.finishing?.status !== "failed" && (evaluationSkipped || checksExecuted) && armUsageComplete && judgeComplete && judgeUsageComplete && diagnosticsComplete;
 
     const judgedWinner = state.judge?.winner ?? "none";
     const scoringIssue = scoreComparisonIssue(state.judge?.passes ?? []) ?? null;
@@ -300,11 +301,11 @@ export async function prepareReportUnlocked(runDirectory: string, options: Repor
       && adaptiveQuality.passes.every(pass => pass.selection_eligible && pass.eligible_selection === judgedWinner);
     const retainedReevaluation = state.evaluation?.mode === "fresh" && !!state.imported_arms && ARMS.every(arm => !!state.imported_arms?.[arm]);
     let effectiveWinner: ArmName | "tie" | "none" = "none";
-    if (selectedArms.length >= 2 && measurementComplete && state.judge?.agreement === true && !scoringIssue && qualitySelectionComplete) {
+    if (!evaluationSkipped && selectedArms.length >= 2 && measurementComplete && state.judge?.agreement === true && !scoringIssue && qualitySelectionComplete) {
       if (selectedArms.includes(judgedWinner) && behaviorallyEligible(judgedWinner)) effectiveWinner = judgedWinner;
       if (judgedWinner === "tie" && selectedArms.every(behaviorallyEligible)) effectiveWinner = "tie";
     }
-    if (state.fixed_verifier && selectedArms.length >= 2 && measurementComplete) {
+    if (!evaluationSkipped && state.fixed_verifier && selectedArms.length >= 2 && measurementComplete) {
       const passing = selectedArms.filter(behaviorallyEligible);
       effectiveWinner = passing.length === 1 ? passing[0]! : passing.length === selectedArms.length ? "tie" : "none";
     }
@@ -312,6 +313,9 @@ export async function prepareReportUnlocked(runDirectory: string, options: Repor
     const winnerReason = selectedArms.length === 1 ? "Single-arm run: no paired winner."
       : comparisonExclusion ? `Comparison excluded: ${comparisonExclusion}.`
       : !valid ? "Infrastructure invalid: winner suppressed."
+      : evaluationSkipped ? (measurementComplete
+        ? "Model-only run: grading and judging were skipped. Token, cost, and wall-time measurements are reported without a quality winner."
+        : "Model-only run: grading and judging were skipped, and usage or diagnostics are incomplete.")
       : state.fixed_verifier ? "Original fixed-verifier outcomes; adaptive source-quality judgments are separate. Comparability to an official benchmark has not been established."
       : checksExecuted && selectedArms.every(arm => behaviorEvidence[arm]?.behavior === "fail") ? (ARMS.length === 2 ? "Neither candidate passed the required checks." : "No candidate passed the required checks.")
       : !measurementComplete ? "Required checks, usage, or judge evidence is incomplete."
@@ -404,10 +408,10 @@ export async function prepareReportUnlocked(runDirectory: string, options: Repor
       : [];
     const report = {
       schema: "codex-ab.pair-report.v2",
-      evaluator_mode: state.fixed_verifier ? "fixed-verifier" : "adaptive",
+      evaluator_mode: state.fixed_verifier ? "fixed-verifier" : evaluationSkipped ? "none" : "adaptive",
       fixed_verifier: state.fixed_verifier ?? null,
       fixed_verifier_results: state.fixed_verifiers ?? null,
-      judge_required: !state.fixed_verifier,
+      judge_required: !state.fixed_verifier && !evaluationSkipped,
       reliability,
       quality_selection: quality,
       failure_taxonomy: failureTaxonomy,
@@ -479,7 +483,7 @@ export async function prepareReportUnlocked(runDirectory: string, options: Repor
       const result = state.results?.[arm];
       const totals = usage[arm]?.complete ? usage[arm]!.totals : undefined;
       const uncached = totals ? totals.input_tokens - totals.cached_input_tokens : null;
-      return `| ${labels[arm as ArmName]}${result?.recovery ? " (recovered)" : ""} | ${result?.grade ? behaviorEvidence[arm]!.behavior : "missing"} | ${number(result ? result.agent_elapsed_ms / 1000 : null, 3)}${result?.recovery ? " (Docker container duration)" : ""} | ${number(graderSeconds(result), 3)} | ${number(totals?.input_tokens)} | ${number(uncached)} | ${number(totals?.cached_input_tokens)} | ${number(totals?.cache_write_input_tokens)} | ${number(totals?.output_tokens)} | ${number(totals?.reasoning_output_tokens)} | ${number(totals?.total_tokens)} | ${number(totals?.command_seconds, 3)} | ${number(totals?.estimated_api_usd, 6)} |`;
+      return `| ${labels[arm as ArmName]}${result?.recovery ? " (recovered)" : ""} | ${result?.grade ? behaviorEvidence[arm]!.behavior : evaluationSkipped ? "skipped" : "missing"} | ${number(result ? result.agent_elapsed_ms / 1000 : null, 3)}${result?.recovery ? " (Docker container duration)" : ""} | ${number(graderSeconds(result), 3)} | ${number(totals?.input_tokens)} | ${number(uncached)} | ${number(totals?.cached_input_tokens)} | ${number(totals?.cache_write_input_tokens)} | ${number(totals?.output_tokens)} | ${number(totals?.reasoning_output_tokens)} | ${number(totals?.total_tokens)} | ${number(totals?.command_seconds, 3)} | ${number(totals?.estimated_api_usd, 6)} |`;
     });
     const stockTotals = usage.stock?.complete ? usage.stock.totals : undefined;
     const inputDifferences = stockTotals ? selectedArms.filter(arm => arm !== "stock").flatMap(arm => {
@@ -575,7 +579,7 @@ export async function prepareReportUnlocked(runDirectory: string, options: Repor
     }
     if (retainedReevaluation && state.protected_runtime) rendered = rendered.replace("## Arms\n\n",
       "Isolation preflight evidence is retained from the sealed source implementation run; isolation preflight was not rerun.\n\n## Arms\n\n");
-    if (state.imported_arms) rendered = rendered.replace("## Arms\n\n", `## Imported arms\n\n${Object.entries(state.imported_arms).map(([arm, imported]) => `- ${labels[arm]}: run ${imported.source_run_id}, arm ${imported.source_arm}; published bundle SHA-256 ${imported.bundle_sha256}.`).join("\n")}\n\nImported candidates were not rerun. ${state.evaluation?.mode === "reuse" ? "Their grades, scores, and assessments were reused unchanged. Fresh candidates were evaluated with adapted historical tests preserving the same behavioral scope. Scores retain their recorded rubrics; different rubrics cannot produce an overall quality winner." : "Their patches receive fresh assessments."} Usage is recomputed from retained original evidence with this run's list prices. Source setup manifests and measurement evidence are retained in the bundle. Prepared setup slots for imported arms were not executed.\n\n${state.evaluation?.mode === "reuse" ? Object.entries(state.evaluation.baselines ?? {}).map(([arm, baseline]) => `- Evaluation baseline for ${labels[arm]}: ${labels[baseline]}.`).join("\n") + "\n\n" : ""}## Arms\n\n`);
+    if (state.imported_arms) rendered = rendered.replace("## Arms\n\n", `## Imported arms\n\n${Object.entries(state.imported_arms).map(([arm, imported]) => `- ${labels[arm]}: run ${imported.source_run_id}, arm ${imported.source_arm}; published bundle SHA-256 ${imported.bundle_sha256}.`).join("\n")}\n\nImported candidates were not rerun. ${state.evaluation?.mode === "reuse" ? "Their grades, scores, and assessments were reused unchanged. Fresh candidates were evaluated with adapted historical tests preserving the same behavioral scope. Scores retain their recorded rubrics; different rubrics cannot produce an overall quality winner." : state.evaluation?.mode === "none" ? "Grading and judging were skipped." : "Their patches receive fresh assessments."} Usage is recomputed from retained original evidence with this run's list prices. Source setup manifests and measurement evidence are retained in the bundle. Prepared setup slots for imported arms were not executed.\n\n${state.evaluation?.mode === "reuse" ? Object.entries(state.evaluation.baselines ?? {}).map(([arm, baseline]) => `- Evaluation baseline for ${labels[arm]}: ${labels[baseline]}.`).join("\n") + "\n\n" : ""}## Arms\n\n`);
     if (state.imported_control) rendered = rendered.replace("## Arms\n\n", `## Imported stock control\n\nRun ${state.imported_control.source_run_id}; published bundle SHA-256 ${state.imported_control.bundle_sha256}. Task, setup, model, Codex, image, resource, and rollout identities were checked before treatment inference. The source attempt was not rerun; its captured patch was independently graded against the new treatment. The target bundle retains its published report and manifest.\n\n## Arms\n\n`);
     await writeReport(markdownPath, rendered);
     return { jsonPath, markdownPath };

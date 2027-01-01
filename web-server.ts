@@ -261,6 +261,7 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
       );
     }
     options["import-arms"] = JSON.stringify(arms.map((arm, i) => ({ target_arm: targets[i], run_dir: root, arm })));
+    options["evaluation-mode"] = state.evaluation?.mode === "none" ? "none" : "reuse";
     launchConfiguration(options);
     return { options, labels: armLabels(state) };
   }

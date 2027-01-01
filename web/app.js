@@ -222,7 +222,7 @@ function restoreArmsDraft() {
     || !Array.isArray(draft.arms) || draft.arms.length < 2
     || draft.arms.some(arm => !arm || !arm.fields || typeof arm.fields !== "object")) return false;
   $("f-preset").value = draft.preset;
-  $("f-evaluation-mode").value = draft.evaluation === "fresh" ? "fresh" : "reuse";
+  $("f-evaluation-mode").value = ["fresh", "reuse", "none"].includes(draft.evaluation) ? draft.evaluation : "fresh";
   $("custom-arms").replaceChildren(); $("arm-tabs").replaceChildren();
   for (const arm of draft.arms) {
     const row = addCustomArm(undefined, undefined, obj(arm.originalSettings));
@@ -404,7 +404,7 @@ function drawLaunch() {
     + '</div></details></section><section class="arm-workspace"><div class="section-heading"><h2>Arms</h2>'
     + select("Comparison preset", "preset", config.comparisons.map(item => [item.id, item.title]), config.defaults.preset) + '</div>'
     + '<div class="arm-tab-bar"><div id="arm-tabs" role="tablist" aria-label="Comparison arms"></div><button id="add-custom-arm" type="button">Add arm</button></div><div id="custom-arms"></div></section>'
-    + '<div id="evaluation-settings" hidden>' + select("Evaluation", "evaluation-mode", [["reuse", "Reuse historical evaluation"], ["fresh", "Fresh evaluation of all candidates"]], "reuse") + '</div>'
+    + '<div id="evaluation-settings">' + select("Evaluation", "evaluation-mode", [["fresh", "Full evaluation (grade and judge)"], ["reuse", "Reuse historical evaluation"], ["none", "Model only (skip grading and judging)"]], "fresh") + '</div>'
     + '<details class="advanced"><summary>Repeat trials</summary><div class="grid">' + field("Fresh trial count", "count", "1", "number")
     + select("Trial arm order", "order", [["concurrent", "Concurrent"], ["alternating", "Alternating first arm"]], "concurrent") + '</div></details>'
     + '<details class="advanced"><summary>Host infrastructure</summary><div class="grid">' + sharedFields() + '</div></details>'
@@ -467,7 +467,10 @@ function updateCombination() {
   for (const id of ["f-mekugi-source", "f-mekugi-bin"]) setEnabled(id, mekugi && !$("f-mekugi-build").value.trim());
   setEnabled("f-mekugi-build", mekugi);
   for (const id of ["f-mekugi-source", "f-mekugi-bin", "f-mekugi-build"]) $(id).closest(".field").hidden = !mekugi;
-  $("evaluation-settings").hidden = !imports.length; $("f-evaluation-mode").disabled = !imports.length;
+  const evalSelect = $("f-evaluation-mode");
+  const reuseOption = evalSelect.querySelector('option[value="reuse"]');
+  if (reuseOption) { reuseOption.disabled = !imports.length; reuseOption.hidden = !imports.length; }
+  if (!imports.length && evalSelect.value === "reuse") evalSelect.value = "fresh";
   const custom = $("f-task").value === "custom";
   $("custom-task-fields").hidden = !custom;
   for (const input of $("custom-task-fields").querySelectorAll("input,select")) input.disabled = !custom;
@@ -592,9 +595,9 @@ function metricTable(report, state, labels) {
   const results = obj(state.results);
   const values = (arm) => ({ result: obj(obj(arms[arm]).result ?? results[arm]), totals: obj(obj(arms[arm]).usage).complete === false ? {} : obj(obj(obj(arms[arm]).usage).totals) });
   const keys = Object.keys(labels);
-  const criteria = report.criteria ?? state.criteria;
+  const evaluationSkipped = obj(report.evaluation ?? state.evaluation).mode === "none";
   const rows = [
-    ["Behavioral grade", arm => gradeChip(obj(report.evidence_dimensions)[arm]), "", true],
+    ...(evaluationSkipped ? [] : [["Behavioral grade", arm => gradeChip(obj(report.evidence_dimensions)[arm]), "", true]]),
     ["Agent time", arm => duration(values(arm).result.agent_elapsed_ms) + (values(arm).result.recovery ? " (recovered Docker container duration)" : ""), "agent_elapsed_ms"],
     ["Estimated API cost", arm => typeof values(arm).totals.estimated_api_usd === "number" ? "$" + metric(values(arm).totals.estimated_api_usd, 6) : "Unknown", "estimated_api_usd"],
     ["Input tokens", arm => metric(values(arm).totals.input_tokens), "input_tokens"],
@@ -668,6 +671,11 @@ function scoreAxisLabel(key, scoring) {
   return obj(obj(scoring).labels)[key] || words(key).replace(/^./, char => char.toUpperCase());
 }
 function verdictSummary(report, state, labels, complete) {
+  if (obj(report.evaluation ?? state.evaluation).mode === "none") {
+    return '<div class="result-summary' + (complete ? "" : " warn") + '"><strong>Model-only run (no grading or judging)</strong><p>'
+      + esc(report.winner_reason || "Grading and judging were skipped. Token, cost, and wall-time measurements are shown below.")
+      + '</p><p class="hint">' + (complete ? "Measurement complete." : "Measurement incomplete.") + "</p></div>";
+  }
   const name = (arm) => arm === "tie" ? "tie" : arm === "none" || !arm ? "neither" : labels[arm] || "Unmapped setup";
   const winner = report.winner;
   const headline = Object.hasOwn(labels, winner) ? "Overall winner: " + labels[winner] : winner === "tie" ? "Overall result: tie" : "No overall winner";
@@ -838,17 +846,16 @@ function resultContent(data) {
     const warnings = [...new Set([...currentInvalidity, ...(report.invalidity_reasons || []), ...Object.values(obj(report.arms)).flatMap((arm) => obj(arm.usage).warnings || [])])];
     const complete = report.measurement_complete === true && !invalidated;
     const evaluation = obj(report.evaluation ?? state.evaluation);
+    const evaluationSkipped = evaluation.mode === "none";
     const evaluationNote = evaluation.mode === "reuse" ? '<p class="notice">Historical evaluation reused. Imported grades and scores are unchanged; fresh candidates use adapted historical tests. Scores retain their recorded rubrics; different rubrics cannot produce an overall quality winner.</p>'
       + '<ul>' + Object.entries(obj(evaluation.baselines)).map(([arm, baseline]) => '<li>' + esc(labels[arm]) + ': tests and assessment baseline from ' + esc(labels[baseline]) + '</li>').join("") + '</ul>' : "";
     return "<h2>Comparison results</h2>" + recoveryNotice(report, state, labels) + "<p class='hint'>" + esc(report.design || "Descriptive paired evidence") + "</p>" + evaluationNote
       + (invalidated ? invalidationNotice : verdictSummary(report, state, labels, complete))
-      + scoreTable(report, labels)
-      + evidenceDimensions(report, labels) + reliabilityTable(report, labels)
-      + fixedVerifierResults(report, labels)
+      + (evaluationSkipped ? "" : scoreTable(report, labels) + evidenceDimensions(report, labels) + reliabilityTable(report, labels) + fixedVerifierResults(report, labels))
       + "<h3>Measurements</h3>" + metricTable(report, state, labels)
       + (warnings.length ? '<ul class="warning-list">' + warnings.map((warning) => "<li>" + esc(warning) + "</li>").join("") + "</ul>" : "")
-      + (invalidated || report.validity === "invalid" ? "" : judgeSummary(report.judge, labels, report.scoring))
-      + resourceSummary(report) + criterionTable(report, labels)
+      + (evaluationSkipped || invalidated || report.validity === "invalid" ? "" : judgeSummary(report.judge, labels, report.scoring))
+      + resourceSummary(report) + (evaluationSkipped ? "" : criterionTable(report, labels))
       + disclosure(invalidated ? "Technical report, regenerate after invalidation" : "Technical report", report, labels);
   }
   if (data.entry.kind === "trials") {
@@ -895,6 +902,7 @@ function updateActionFields() {
     if (key === "confirm-paid-inference") return check("I authorize paid inference for this action", key, "a");
     if (["recover-judge", "protect-mekugi"].includes(key)) return check(labels[key] || words(key), key, "a");
     if (key === "arm") return select("Selected setup (optional)", key, [["", "All setups"], ...Object.entries(setups)], "", "", "a");
+    if (key === "evaluation-mode") return select("Evaluation mode", key, [["", "Default"], ["fresh", "Full evaluation (grade and judge)"], ["reuse", "Reuse historical evaluation"], ["none", "Model only (skip grading and judging)"]], "", "", "a");
     if (key === "order") return select(labels[key], key, [["concurrent", "Concurrent"], ["alternating", "Alternating"]], "concurrent", "", "a");
     return field(labels[key] || words(key), key, key === "count" ? "2" : config.defaults[key] || "", key === "count" ? "number" : "text", "", "a");
   }).join("");

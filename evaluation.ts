@@ -5,8 +5,8 @@ import type { CriterionEvidence } from "./semantic";
 
 export function evaluationPlan(mode: unknown, baselines: unknown, imports: ArmImport[] | undefined, arms: ArmName[]): EvaluationPlan {
   const selected = mode ?? (imports?.length ? "reuse" : "fresh");
-  if (selected !== "reuse" && selected !== "fresh") throw new Error("Evaluation mode must be reuse or fresh");
-  if (selected === "fresh") {
+  if (selected !== "reuse" && selected !== "fresh" && selected !== "none") throw new Error("Evaluation mode must be reuse, fresh, or none");
+  if (selected === "fresh" || selected === "none") {
     if (baselines !== undefined) throw new Error("Evaluation baselines require reuse mode");
     return { mode: selected };
   }

@@ -223,8 +223,10 @@ untracked guidance to Git before preparation to include it.
   evidence against source pricing and verifies original totals/coverage in
   `accounting-verification.json` (recording `null` target pricing hash/repricing when no
   target snapshot exists yet). Unknown usage stays unknown.
-- **Evaluation modes (`--evaluation-mode reuse|fresh`, `--evaluation-baselines`)**:
-  Imports default to `reuse`; non-import runs use `fresh`. `reuse` freezes imported
+- **Evaluation modes (`--evaluation-mode reuse|fresh|none`, `--evaluation-baselines`)**:
+  Imports default to `reuse`; non-import runs use `fresh`. `none` runs model
+  evaluation only, skipping grading and judging while still metering token usage,
+  estimated API costs, wall time, and command time. `reuse` freezes imported
   grades, per-pass scores, and aspect assessments (requiring completed two-pass evidence
   and retained per-criterion/existing-test records, copied into the new bundle). For each
   fresh arm and pass, the judge adapts its baseline's final tests (defaulting to the

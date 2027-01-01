@@ -61,7 +61,7 @@ It reruns evaluator tests and paid judges, preserving implementation measurement
 Import options (launch or run):
   --import-arms JSON   [{"target_arm":"stock","run_dir":"/previous/run","arm":"current"}]
                        import selected published arms; execute only the remaining slots
-  --evaluation-mode MODE  reuse (default with imports) or fresh
+  --evaluation-mode MODE  fresh (default), reuse (default with imports), or none (skip grading and judging)
   --evaluation-baselines JSON  Fresh arm to imported slot, e.g. {"current":"stock"}
 
 Prepare options:

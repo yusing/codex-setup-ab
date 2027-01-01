@@ -25,7 +25,8 @@ async function executeBenchmarkUnlocked(options: RunOptions & { recoverJudge?: b
     if (mode !== "finish" && (initial.status !== "prepared" || initial.finishing)) throw new Error("prepare a new run instead of resuming or restarting it");
     // A multi-arm benchmark will buy adaptive judging after candidate execution.
     // Reject a known-unqualifiable task before any candidate setup or inference.
-    if (mode === "run" && !initial.fixed_verifier && !options.arm && armNames(initial).length > 1) verifyAdaptiveContract(initial);
+    const effectiveEvaluationMode = options.evaluationMode ?? initial.evaluation?.mode;
+    if (mode === "run" && effectiveEvaluationMode !== "none" && !initial.fixed_verifier && !options.arm && armNames(initial).length > 1) verifyAdaptiveContract(initial);
     if (mode === "finish") {
       if (initial.status !== "complete" || initial.finishing?.status !== "failed"
         || !(initial.selected_arms ?? armNames(initial)).every(arm => armExecutionSucceeded(initial.results?.[arm]))) throw new Error("finish requires complete execution with failed finishing");
@@ -82,7 +83,9 @@ async function executeBenchmarkUnlocked(options: RunOptions & { recoverJudge?: b
     await writeState(runDir, state);
     let finishingFailure: unknown;
     try {
-      if (!controller.signal.aborted && state.fixed_verifier && anyArmSucceeded
+      if (state.evaluation?.mode === "none") {
+        process.stderr.write("[finish] skipping grading and judging (evaluation mode: none); metering usage and building report\n");
+      } else if (!controller.signal.aborted && state.fixed_verifier && anyArmSucceeded
         && (state.status === "complete" || state.status === "partial")) {
         process.stderr.write("[finish] running pinned original verifiers offline; adaptive source judges are separate\n");
         await runFixedVerifiersUnlocked(runDir, options.dockerBin ?? process.env.CODEX_AB_DOCKER_BIN ?? "docker", controller.signal);
