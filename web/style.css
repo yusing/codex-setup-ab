@@ -699,6 +699,11 @@ label.check {
 
 .grid.single-field { grid-template-columns: 1fr; }
 .grid.arm-model-row.has-profile { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.arm-model-row :is(input, select):focus {
+  outline: none;
+  border-color: var(--control-line);
+  background: var(--selected);
+}
 .profile-hint { word-break: break-all; }
 
 .field { min-width: 0; }

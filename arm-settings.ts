@@ -2,7 +2,7 @@ import { CODEX_MODELS, MIN_PIDS_LIMIT, REASONING_EFFORTS, type ArmSettings, type
 import { validateMekugiFlags, usesMekugi } from "./mekugi";
 import { isValidProfileName } from "./profiles";
 
-const fields = new Set(["profile", "model", "reasoning_effort", "cpus", "memory", "pids_limit", "timeout_seconds", "auto_compact_limit", "parallel_work", "mekugi_flags", "skills"]);
+const fields = new Set(["provider", "profile", "model", "reasoning_effort", "cpus", "memory", "pids_limit", "timeout_seconds", "auto_compact_limit", "parallel_work", "mekugi_flags", "skills"]);
 
 export function parseArmSettings(
   value: unknown, keys: string[], origin?: "retained",
@@ -12,6 +12,7 @@ export function parseArmSettings(
     if (!keys.includes(arm) || !settings || typeof settings !== "object" || Array.isArray(settings)
       || Object.keys(settings).some(key => !fields.has(key))) throw new Error(`Invalid settings for arm ${arm}`);
     const s = settings as Record<string, unknown>;
+    if (s.provider !== undefined && s.provider !== "agy" && s.provider !== "gemini-web") throw new Error(`Unsupported provider for ${arm}`);
     if (s.profile !== undefined && !isValidProfileName(s.profile)) throw new Error(`Invalid profile for ${arm}`);
     if (s.model !== undefined && (typeof s.model !== "string" || !s.model.trim() || /[\0\r\n]/.test(s.model))) throw new Error(`Unsupported model for ${arm}`);
     if (s.reasoning_effort !== undefined && !REASONING_EFFORTS.some(value => value === s.reasoning_effort)) throw new Error(`Invalid reasoning effort for ${arm}`);
@@ -28,7 +29,7 @@ export function parseArmSettings(
 }
 
 export function validateArmSettings(
-  state: Pick<RunState, "arms" | "comparison" | "execution" | "arm_settings">,
+  state: Pick<RunState, "arms" | "comparison" | "execution" | "arm_settings" | "runaway_guard" | "mekugi_flags"> & { protected_runtime?: unknown },
   origin?: "retained",
 ): void {
   const settings = parseArmSettings(
@@ -38,12 +39,27 @@ export function validateArmSettings(
   for (const arm of Object.keys(state.arms)) {
     const value = settings[arm] ?? {};
     const profile = value.profile ?? state.execution.profile;
-    if (value.model && !profile && !knownModels.has(value.model)) {
+    if (value.provider) {
+      if (!usesMekugi(state, arm)) throw new Error(`${value.provider} requires the Mekugi launcher in ${arm}`);
+      if (profile) throw new Error(`${value.provider} cannot use a Codex profile in ${arm}`);
+      if (!value.model || value.provider === "gemini-web" && !/^(0|[1-9]\d*)$/.test(value.model)) {
+        throw new Error(`Specify a ${value.provider === "gemini-web" ? "numeric Gemini Web mode" : "model ID"} for ${arm}`);
+      }
+      if (state.protected_runtime || state.runaway_guard?.max_total_tokens) {
+        throw new Error(`${value.provider} cannot enforce --protect-mekugi or --max-total-tokens in ${arm}`);
+      }
+      if (value.provider === "agy" && state.runaway_guard?.repeated_error_limit) {
+        throw new Error(`AGY can't enforce --stuck-loop-limit in ${arm}: ACP does not report command error signatures`);
+      }
+      if (value.reasoning_effort || value.mekugi_flags?.length || state.mekugi_flags?.length || state.comparison === "duplicate-output") {
+        throw new Error(`${value.provider} does not use Codex reasoning effort or headless Mekugi flags in ${arm}`);
+      }
+    } else if (value.model && !profile && !knownModels.has(value.model)) {
       throw new Error(`Unsupported model for ${arm}`);
     }
     const model = value.model ?? state.execution.model;
     const effort = value.reasoning_effort ?? state.execution.reasoning_effort;
-    if (model === "gpt-6.3-astra" && (effort === "none" || effort === "minimal")) {
+    if (!value.provider && model === "gpt-6.3-astra" && (effort === "none" || effort === "minimal")) {
       throw new Error(model + " does not support " + effort + " reasoning in " + arm);
     }
     if (value.mekugi_flags?.length && !usesMekugi(state, arm)) throw new Error(`Mekugi flags require the Mekugi launcher in ${arm}`);
@@ -58,6 +74,7 @@ export function armRuntime(state: RunState, arm: string): RunState {
   return { ...state,
     execution: {
       ...state.execution,
+      ...(s.provider ? { provider: s.provider } : {}),
       model: s.model ?? state.execution.model,
       reasoning_effort: s.reasoning_effort ?? state.execution.reasoning_effort,
       ...(s.profile !== undefined ? { profile: s.profile } : {}),

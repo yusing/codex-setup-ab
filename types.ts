@@ -26,6 +26,7 @@ export type NetworkPolicy =
       candidate: "provider-allowlist-proxy";
       closed_book: true;
       allowed_hosts: string[];
+      provider_hosts?: Partial<Record<GoogleProvider, string[]>>;
       allowed_http_ports?: number[];
       allowed_connect_ports?: number[];
       arm_connectivity: "separate-docker-networks";
@@ -64,7 +65,9 @@ export interface RunawayGuardTrigger {
   limit: number;
 }
 export interface ArmConfiguration { launcher: "codex" | "mekugi"; setup_commit: string }
+export type GoogleProvider = "agy" | "gemini-web";
 export interface ArmSettings {
+  provider?: GoogleProvider;
   profile?: string;
   model?: BenchmarkModel;
   reasoning_effort?: ReasoningEffort;
@@ -182,7 +185,7 @@ export interface RunState {
     source_run_id: string; source_arm: ArmName; bundle_sha256: string; label: string;
     directory: string; evidence_arm: ArmName; files: Array<{ path: string; sha256: string }>;
   }>;
-  execution: { model: BenchmarkModel | "gpt-6-sol"; reasoning_effort: ReasoningEffort; service_tier: string; current_launcher?: CodexLauncher; profile?: string };
+  execution: { provider?: GoogleProvider; model: BenchmarkModel | "gpt-6-sol"; reasoning_effort: ReasoningEffort; service_tier: string; current_launcher?: CodexLauncher; profile?: string };
   resource_limits: ResourceLimits;
   timeout_seconds: number;
   runaway_guard?: RunawayGuardConfig;
@@ -212,6 +215,7 @@ export interface RunState {
     mekugi_exec_source?: string;
     mekugi_exec_sha256?: string;
     mekugi_sha256?: string;
+    agy_sha256?: string;
     mekugi_in_image?: boolean;
     mekugi_runtime?: import("./mekugi-runtime").MekugiRuntimeFile[];
     codex_code_mode_host_size: number;

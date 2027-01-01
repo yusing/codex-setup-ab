@@ -1,3 +1,4 @@
+import { googleProviders, providerMounts, startGoogleProvider, GOOGLE_HOSTS } from "./google-provider";
 import { armRuntime, parallelWorkTask } from "./arm-settings";
 import { CONFIG_PROFILE_SUFFIX, materializeProfileConfig, resolveCodexProfile } from "./profiles";
 import { applySkillSelection } from "./setup-skills";
@@ -141,7 +142,11 @@ async function setupArm(runDir: string, state: RunState, arm: ArmName, authFile:
   if (!cow) await cp(template, home, { recursive: true, force: false, verbatimSymlinks: true });
   await mkdir(join(home, ".codex"), { recursive: true, mode: 0o700 });
   if (cow && await Bun.file(join(template, ".codex/config.toml")).exists()) await copyFile(join(template, ".codex/config.toml"), join(home, ".codex/config.toml"));
-  await copyFile(authFile, join(home, ".codex/auth.json"));
+  const provider = state.arm_settings?.[arm]?.provider;
+  if (!provider) {
+    await copyFile(authFile, join(home, ".codex/auth.json"));
+    await chmod(join(home, ".codex/auth.json"), 0o600);
+  }
   const armProfile = state.arm_settings?.[arm]?.profile ?? state.execution.profile;
   if (armProfile) {
     const resolvedProfile = await resolveCodexProfile(dirname(resolve(authFile)), armProfile);
@@ -168,7 +173,6 @@ async function setupArm(runDir: string, state: RunState, arm: ArmName, authFile:
   await mkdir(join(home, "go/pkg"), { recursive: true });
   await mkdir(join(home, ".local/share/mise/installs"), { recursive: true });
   await mkdir(join(home, ".bun/install/cache"), { recursive: true });
-  await chmod(join(home, ".codex/auth.json"), 0o600);
   await mkdir(output, { recursive: true });
   if (!cow) await applySkillSelection(home, state.arm_settings?.[arm]?.skills);
   if (cow) {
@@ -177,7 +181,7 @@ async function setupArm(runDir: string, state: RunState, arm: ArmName, authFile:
     const configPath = join(template, ".codex/config.toml");
     const templateConfigSha256 = await Bun.file(configPath).exists() ? await sha256(configPath) : null;
     state.runtime_homes ??= {};
-    state.runtime_homes[arm] = { ...await prepareRuntimeHome({ runDir, state, template, auth: authFile, docker, signal,
+    state.runtime_homes[arm] = { ...await prepareRuntimeHome({ runDir, state, template, auth: provider ? undefined : authFile, docker, signal,
       identity: { files: document.files, repository: document.configuration_repository, template: state.arms[arm].home_template,
         ...(state.setup_revisions?.[arm] ? {} : { template_config_sha256: templateConfigSha256 }) },
       sourceHome: current.runtime_home ?? current.source_home, skills: state.arm_settings?.[arm]?.skills }) };
@@ -249,8 +253,11 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
   }
   if (toolHost.exitCode !== 0 || toolHost.stdout.trim() !== "CODEX_AB_TOOL_HOST_OK") throw new Error(`code-mode tool host smoke failed: ${[toolHost.stdout.trim(), toolHost.stderr.trim()].filter(Boolean).join("; ")}`);
   progress("checking required provider network reachability without model inference");
+  const providers = googleProviders(state.arm_settings);
+  for (const provider of providers) await providerMounts(provider, state);
   const providerEndpoints = [
     ["chatgpt", "https://chatgpt.com/"],
+    ...providers.map(provider => [provider, `https://${GOOGLE_HOSTS[provider][0]}/`]),
   ];
   const networkChecks: Array<{ provider: string; endpoint: string; result: Awaited<ReturnType<typeof runOwnedContainer>> }> = [];
   await withOwnedNetwork(docker, `${prefix}-provider`, signal, async providerNetwork => {
@@ -353,6 +360,7 @@ async function preflightChecks(docker: string, state: RunState, runDir: string, 
           createArgs: [setupImage, "sh", "-c", [
             ...nativeRuntime.map(file => `echo '${file.sha256}  ${MEKUGI_RUNTIME_DIRECTORY}/${file.name}' | sha256sum --check --strict`),
             `${MEKUGI_RUNTIME_DIRECTORY}/mekugi-app-server --version`,
+            ...(state.arm_settings?.[arm]?.provider === "agy" ? ["mekugi connector --help >/dev/null 2>&1"] : []),
             ...(nativeRuntime.some(file => file.name === "bwrap") ? [`${MEKUGI_RUNTIME_DIRECTORY}/bwrap --version`] : []),
             `CODEX_CODE_MODE_HOST=${MEKUGI_RUNTIME_DIRECTORY}/codex-code-mode-host node -e "$1"`,
           ].join(" && "), "mekugi-runtime", TOOLHOST_SMOKE_SCRIPT],
@@ -422,7 +430,7 @@ async function prewarm(docker: string, runDir: string, state: RunState, arm: Arm
     : ["sh", "-lc", command];
   const result = await runOwnedContainer({ docker, name, signal, snapshotImage: cow ? `codex-ab-home-changes:${crypto.randomUUID()}` : undefined,
     onSnapshot: image_id => { if (cow) cow.image_id = image_id; }, createArgs: [...containerArgs(state),
-    "-v", `${repo}:/workspace`, ...(cow ? await runtimeHomeMounts(home, state.arm_settings?.[arm]?.profile ?? state.execution.profile, { mountConfig: !usesMekugi(state, arm) && Boolean(state.arm_settings?.[arm]?.profile ?? state.execution.profile) }) : ["-v", `${home}:/home/ubuntu`]),
+    "-v", `${repo}:/workspace`, ...(cow ? await runtimeHomeMounts(home, state.arm_settings?.[arm]?.profile ?? state.execution.profile, { omitAuth: Boolean(state.arm_settings?.[arm]?.provider), mountConfig: !usesMekugi(state, arm) && Boolean(state.arm_settings?.[arm]?.profile ?? state.execution.profile) }) : ["-v", `${home}:/home/ubuntu`]),
     "--network", "none",
     cow?.image_id ?? imageRef(state), ...warm] });
   if (cow && result.snapshotImageId) cow.image_id = result.snapshotImageId;
@@ -488,6 +496,7 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
   if (protectedArm) await mkdir(runtime, { recursive: true });
   const mekugiArm = usesMekugi(state, arm);
   const profile = state.execution.profile;
+  const provider = state.execution.provider;
   const codexLauncher = mekugiArm
     ? [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/mekugi" : "mekugi", ...mekugiFlags, ...exportArgs, ...(profile ? ["-p", profile] : ["codex"])]
     : [(state.comparison === "setup-commits" || state.comparison === "custom") ? "/usr/local/bin/codex" : "codex"];
@@ -528,7 +537,7 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
         image: imageRef(state),
         providerNetwork,
         candidateInternalNetwork: internalNetwork,
-        allowedHosts: closedBookPolicy.allowed_hosts,
+        allowedHosts: provider ? [...closedBookPolicy.allowed_hosts, ...(closedBookPolicy.provider_hosts?.[provider] ?? [])] : closedBookPolicy.allowed_hosts,
         allowedHttpPorts: closedBookPolicy.allowed_http_ports,
         allowedConnectPorts: closedBookPolicy.allowed_connect_ports,
         auditDir: output,
@@ -553,14 +562,30 @@ async function runArm(docker: string, runDir: string, state: RunState, arm: ArmN
       oomKilled = undefined;
       failureClassification = undefined;
       try {
-        const execution = await runOwnedContainer({ docker, name, signal: armController.signal, snapshotImage: homeImage ? `codex-ab-home-changes:${crypto.randomUUID()}` : undefined,
-          onSnapshot: image_id => { homeImage = image_id; }, stdin: task, stdoutFile: stdoutPath, stderrFile: stderrPath, timeoutMs: attempt === 1 ? state.timeout_seconds * 1000 : remainingTimeoutMs, createArgs: [...containerArgs(state), "--network", internalNetwork ?? providerNetwork, ...(egressProxy ? egressProxy.envArgs : []), "--workdir", "/workspace", "-i", "-e", `PATH=${TASK_PATH}`,
-          "-v", `${repository}:/workspace`, ...(homeImage ? await runtimeHomeMounts(home, profile, { mountConfig: !mekugiArm && Boolean(profile) }) : ["-v", `${home}:/home/ubuntu`]), ...await currentSetupMounts(runDir, state, arm, home), ...exportMount, ...debugStorage,
-          ...(protectedArm ? protectedArgs(runDir, state, runtime) : []),
-          homeImage ?? imageRef(state), ...launcher, ...executionArgs] });
-        result = execution;
-        oomKilled = execution.oomKilled;
-        if (execution.snapshotImageId) homeImage = execution.snapshotImageId;
+        const network = internalNetwork ?? providerNetwork;
+        const limits = containerArgs(state);
+        const proxy = egressProxy?.envArgs ?? [];
+        const google = provider ? await startGoogleProvider({ state, provider, docker, name, network, limits, proxy,
+          image: dependencyImage(state), controller: armController }) : undefined;
+        try {
+          const homeMounts = homeImage
+            ? await runtimeHomeMounts(home, profile, { omitAuth: Boolean(provider), mountConfig: !mekugiArm && Boolean(profile) })
+            : ["-v", `${home}:/home/ubuntu`];
+          const execution = await runOwnedContainer({
+            docker, name, signal: armController.signal, stdin: task, stdoutFile: stdoutPath, stderrFile: stderrPath,
+            snapshotImage: homeImage ? `codex-ab-home-changes:${crypto.randomUUID()}` : undefined,
+            onSnapshot: image_id => { homeImage = image_id; },
+            timeoutMs: attempt === 1 ? state.timeout_seconds * 1000 : remainingTimeoutMs,
+            createArgs: [...limits, "--network", network, ...proxy, ...(google?.mounts ?? []),
+              "--workdir", "/workspace", "-i", "-e", `PATH=${TASK_PATH}`, "-v", `${repository}:/workspace`,
+              ...homeMounts, ...await currentSetupMounts(runDir, state, arm, home), ...exportMount, ...debugStorage,
+              ...(protectedArm ? protectedArgs(runDir, state, runtime) : []),
+              homeImage ?? imageRef(state), ...(google ? ["mise", "exec", "--", ...google.command] : [...launcher, ...executionArgs])],
+          });
+          result = execution;
+          oomKilled = execution.oomKilled;
+          if (execution.snapshotImageId) homeImage = execution.snapshotImageId;
+        } finally { await google?.stop(); }
       } catch (error) {
         lifecycleError = error instanceof Error ? error.message : String(error);
         if (error instanceof OwnedContainerError) {
@@ -742,8 +767,9 @@ export async function runPairUnlocked(options: RunOptions): Promise<RunState> {
       }
     }
     const auth = resolve(options.authFile);
-    const authMode = (await import("node:fs/promises")).stat(auth).then(s => s.mode & 0o777);
-    if ((await authMode) & 0o077) throw new Error("auth file must not be accessible by group or others (expected mode 0600)");
+    if (activeArms.some(arm => !state.arm_settings?.[arm]?.provider) && (await stat(auth)).mode & 0o077) {
+      throw new Error("auth file must not be accessible by group or others (expected mode 0600)");
+    }
     const setupResults: PromiseSettledResult<readonly [ArmName, Awaited<ReturnType<typeof setupArm>>]>[] = [];
     for (const arm of activeArms) {
       try { setupResults.push({ status: "fulfilled", value: [arm, await setupArm(runDir, state, arm, auth, docker, controller.signal)] }); }

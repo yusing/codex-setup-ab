@@ -145,7 +145,8 @@ export function launchConfiguration(input: CliOptions): { prepare: PrepareOption
   if (!["mekugi", "task", "skills-mgr-bundle", "godoxy-icons"].includes(profile)) throw new Error("Unknown task profile");
   const armSettings = o["arm-settings"] ? parseArmSettings(JSON.parse(stringOption(o, "arm-settings")), compositionKeys(customArms?.length ?? 2)) : undefined;
   validateArmSettings({ comparison: comparison as PrepareOptions["comparison"], execution: { model, reasoning_effort: effort, service_tier: "default", current_launcher: mekugi ? "mekugi" : "codex", ...(codexProfile ? { profile: codexProfile } : {}) } as import("./types").RunState["execution"],
-    arms: Object.fromEntries(compositionKeys(customArms?.length ?? 2).map((key, index) => [key, { repository: "", home_template: "", launcher: customArms?.[index]?.launcher }])), arm_settings: armSettings });
+    arms: Object.fromEntries(compositionKeys(customArms?.length ?? 2).map((key, index) => [key, { repository: "", home_template: "", launcher: customArms?.[index]?.launcher }])), arm_settings: armSettings,
+    protected_runtime: o["protect-mekugi"], runaway_guard: runawayGuard, mekugi_flags: flags });
   return {
     prepare: {
       armSettings,

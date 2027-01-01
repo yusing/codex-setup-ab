@@ -246,7 +246,7 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
     }
     const launcher = usesMekugi(state, arms.at(-1)!) ? "mekugi" : "codex";
     // Imported slots do not execute; stock placeholders avoid rebuilding obsolete revisions.
-    options.arms = JSON.stringify([...arms.map(() => ({ launcher: "codex", setup_commit: "stock" })), { launcher, setup_commit: "HEAD" }]);
+    options.arms = JSON.stringify([...arms.map(arm => ({ launcher: state.arm_settings?.[arm]?.provider ? "mekugi" : "codex", setup_commit: "stock" })), { launcher, setup_commit: "HEAD" }]);
     const targets = compositionKeys(arms.length + 1);
     if (state.arm_settings) {
       const fresh = { ...state.arm_settings[arms.at(-1)!] };
@@ -313,7 +313,13 @@ export function serveWorkbench(port = 4849, hostname = "127.0.0.1") {
           const source = await readState(item.run_dir);
           if (!Object.hasOwn(source.arms, item.arm)) throw new Error("Unknown previous arm: " + item.arm);
           const importedProfile = source.arm_settings?.[item.arm]?.profile ?? source.execution.profile;
-          settings[item.target_arm] = { ...settings[item.target_arm],
+          const provider = source.arm_settings?.[item.arm]?.provider;
+          if (provider && parsed.prepare.arms) {
+            const arms = parsed.prepare.arms;
+            arms[compositionKeys(arms.length).indexOf(item.target_arm)]!.launcher = "mekugi";
+            options.arms = JSON.stringify(arms);
+          }
+          settings[item.target_arm] = { ...(provider ? { provider } : settings[item.target_arm]),
             ...(importedProfile ? { profile: importedProfile } : {}),
             model: source.arm_settings?.[item.arm]?.model ?? source.execution.model };
         }

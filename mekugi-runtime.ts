@@ -13,18 +13,19 @@ const CANDIDATE_RUNTIME_FILES = [
 ] as const;
 const LEGACY_RUNTIME_FILES = ["mekugi", "mekugi-exec", ...CANDIDATE_RUNTIME_FILES.slice(1)] as const;
 export interface MekugiRuntimeFile {
-  name: typeof LEGACY_RUNTIME_FILES[number];
+  name: typeof LEGACY_RUNTIME_FILES[number] | "gemini-web.ts";
   source: string;
   sha256: string;
 }
 
 /** Freeze installed artifacts only. Native runtime compilation is never implicit. */
 export async function snapshotMekugiRuntime(
-  runDir: string, launcher: string, nativeDirectory = dirname(launcher), legacyExec?: string,
+  runDir: string, launcher: string, nativeDirectory = dirname(launcher), legacyExec?: string, geminiWeb = false,
 ): Promise<MekugiRuntimeFile[]> {
   const files: MekugiRuntimeFile[] = [];
   await mkdir(join(runDir, "snapshots/runtime"), { recursive: true });
-  for (const name of legacyExec ? LEGACY_RUNTIME_FILES : CANDIDATE_RUNTIME_FILES) {
+  const inventory = legacyExec ? LEGACY_RUNTIME_FILES : CANDIDATE_RUNTIME_FILES;
+  for (const name of [...inventory, ...(geminiWeb ? ["gemini-web.ts" as const] : [])]) {
     const path = name === "mekugi" ? launcher : name === "mekugi-exec" ? legacyExec! : join(nativeDirectory, name);
     let info;
     try {
@@ -35,13 +36,14 @@ export async function snapshotMekugiRuntime(
       }
       throw error;
     }
-    if (!info.isFile() || (name !== "mekugi-models.json" && (info.mode & 0o111) === 0)) {
-      throw new Error(`Mekugi runtime artifact is not ${name === "mekugi-models.json" ? "a file" : "executable"}: ${path}`);
+    const executable = name !== "mekugi-models.json" && name !== "gemini-web.ts";
+    if (!info.isFile() || (executable && (info.mode & 0o111) === 0)) {
+      throw new Error(`Mekugi runtime artifact is not ${executable ? "executable" : "a file"}: ${path}`);
     }
     const hash = await sha256(path);
     const source = `snapshots/runtime/${name}`;
     await copyFile(path, join(runDir, source));
-    await chmod(join(runDir, source), name === "mekugi-models.json" ? 0o644 : 0o755);
+    await chmod(join(runDir, source), executable ? 0o755 : 0o644);
     if (await sha256(join(runDir, source)) !== hash) throw new Error(`Mekugi runtime artifact changed during preparation: ${name}`);
     files.push({ name, source, sha256: hash });
   }
@@ -51,6 +53,7 @@ export async function snapshotMekugiRuntime(
 export async function verifyMekugiRuntime(runDir: string, files: MekugiRuntimeFile[]): Promise<void> {
   const required: readonly string[] = [
     ...MEKUGI_RUNTIME_FILES,
+    ...(files.some(file => file.name === "gemini-web.ts") ? ["gemini-web.ts"] : []),
     ...(files.some(file => file.name === "mekugi-exec") ? ["mekugi-exec"] : []),
     ...(files.some(file => file.name === "bwrap") ? ["bwrap"] : []),
   ];

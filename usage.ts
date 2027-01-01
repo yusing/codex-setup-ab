@@ -569,7 +569,7 @@ export interface MeterExclusions {
 }
 
 /** Meter every rollout in a dedicated per-arm Codex home. */
-export async function meterRollouts(codexHome: string, pricing: PricingSnapshot, exclusions?: MeterExclusions, costSource: "rollout" | "native" = "rollout"): Promise<MeteredRollouts> {
+export async function meterRollouts(codexHome: string, pricing: PricingSnapshot, exclusions?: MeterExclusions, costSource: "rollout" | "native" | import("./types").GoogleProvider = "rollout"): Promise<MeteredRollouts> {
   const warnings = [...pricing.warnings];
   let complete = true;
   const files: SessionFile[] = [];
@@ -690,6 +690,19 @@ export async function meterRollouts(codexHome: string, pricing: PricingSnapshot,
     complete &&= fileComplete;
   }
 
+  if (costSource === "agy" || costSource === "gemini-web") {
+    // Context estimates and ACP turn summaries are not billable request records.
+    const basis = costSource === "agy"
+      ? "AGY does not provide Codex rollouts. Any reported ACP turn usage is retained in the arm log, not priced as requests."
+      : "Gemini Web provides no billable token counts. Local context estimates are not usage.";
+    return {
+      measurement_schema: "codex-ab.usage.v2", observation_validity: "unavailable",
+      request_coverage: "unavailable", pricing_precision: "unavailable", coverage_basis: basis,
+      agents: [], sessions: files.map(file => file.session), complete: false,
+      totals: { ...emptyUsage(), estimated_api_usd: null, command_seconds: costSource === "agy" ? null : commandSeconds },
+      warnings: [...warnings, basis],
+    };
+  }
   if (files.length === 0) {
     warnings.push("no readable Codex rollout sessions found");
     complete = false;
