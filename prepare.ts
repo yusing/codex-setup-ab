@@ -15,7 +15,10 @@ import { loadTaskPack, snapshotUpstreamReference } from "./task-pack";
 import { validateCriteria } from "./semantic";
 import type { BenchmarkModel } from "./types";
 import { isPairedMekugiComparison, validateMekugiFlags } from "./mekugi";
-import { snapshotMekugiRuntime, verifyMekugiRuntime } from "./mekugi-runtime";
+import {
+  snapshotMekugiRuntime, snapshotMekugiRuntimeLibraries,
+  verifyMekugiRuntime, verifyMekugiRuntimeLibraries,
+} from "./mekugi-runtime";
 import { MEKUGI_EXPORT_SCRIPTS, MEKUGI_ISOLATION_SCRIPTS } from "./support/mekugi";
 import { sha256, writeState } from "./state";
 import { DEFAULT_PIDS_LIMIT, MIN_PIDS_LIMIT, type RunState, type BenchmarkProfile, type CodexLauncher, type ReasoningEffort, type JudgeReport, type RunawayGuardConfig, type NetworkPolicy, type NetworkPolicyMode } from "./types";
@@ -229,6 +232,7 @@ export async function verifyPreparedInputs(runDir: string, state: RunState, purp
     }
   }
   if (state.runtime_tools.mekugi_runtime) await verifyMekugiRuntime(runDir, state.runtime_tools.mekugi_runtime);
+  if (state.runtime_tools.mekugi_runtime_libs?.length) await verifyMekugiRuntimeLibraries(runDir, state.runtime_tools.mekugi_runtime_libs);
   if (state.comparison === "custom") {
     const configurations = parseArmConfigurations(state.arm_configurations);
     const keys = compositionKeys(configurations.length);
@@ -884,8 +888,12 @@ export async function prepare(options: PrepareOptions): Promise<string> {
   const frozenMekugi = mekugiBinary ? "snapshots/runtime/mekugi" : undefined;
   // A captured Go build still uses the already-installed native runtime. Do not
   // compile Rust or confuse its companion with the standalone Codex tool host.
+  const mekugiNativeDir = mekugiBinary
+    ? (build ? dirname(await realpath(defaultMekugiBinary)) : dirname(mekugiBinary)) : undefined;
   const mekugiRuntime = mekugiBinary ? await snapshotMekugiRuntime(runDir, mekugiBinary,
-    build ? dirname(await realpath(defaultMekugiBinary)) : dirname(mekugiBinary), mekugiExec, providers.includes("gemini-web")) : undefined;
+    mekugiNativeDir, mekugiExec, providers.includes("gemini-web")) : undefined;
+  const mekugiRuntimeLibs = mekugiBinary ? await snapshotMekugiRuntimeLibraries(runDir, mekugiBinary,
+    mekugiNativeDir, mekugiExec) : [];
   if (mekugiRuntime && (mekugiRuntime.find(file => file.name === "mekugi")!.sha256 !== mekugiSha256
       || mekugiRuntime.find(file => file.name === "mekugi-exec")?.sha256 !== mekugiExecSha256)) {
     throw new Error("Mekugi changed during preparation");
@@ -1036,6 +1044,7 @@ export async function prepare(options: PrepareOptions): Promise<string> {
       mekugi_exec_source: mekugiExec ? "snapshots/runtime/mekugi-exec" : undefined, mekugi_exec_sha256: mekugiExecSha256,
       mekugi_source: frozenMekugi, mekugi_sha256: mekugiSha256, mekugi_in_image: needsMekugi || undefined,
       mekugi_runtime: mekugiRuntime,
+      ...(mekugiRuntimeLibs.length ? { mekugi_runtime_libs: mekugiRuntimeLibs } : {}),
       ...(providers.includes("agy") ? { agy_sha256: (await agyBinary()).hash } : {}),
     },
     operator: { uid: 1000, gid: 1000 },

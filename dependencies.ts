@@ -1,9 +1,12 @@
-import { cp, copyFile, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, copyFile, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { sha256Json } from "./util";
 import { exec, checked } from "./process";
 import type { RunState } from "./types";
-import { MEKUGI_RUNTIME_DIRECTORY, verifyMekugiRuntime } from "./mekugi-runtime";
+import {
+  MEKUGI_RUNTIME_DIRECTORY, MEKUGI_RUNTIME_LIB_DIRECTORY,
+  verifyMekugiRuntime, verifyMekugiRuntimeLibraries,
+} from "./mekugi-runtime";
 
 export const TASK_PATH = "/opt/task-deps/python/bin:/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/go/bin:/usr/sbin:/sbin";
 
@@ -25,6 +28,8 @@ function dependencyRecipeIdentity(state: RunState, baseImage: string) {
     preparation: state.criteria?.contract.preparation,
     ...(state.runtime_tools.mekugi_in_image ? { mekugi: state.runtime_tools.mekugi_sha256, mekugi_exec: state.runtime_tools.mekugi_exec_sha256 } : {}),
     mekugi_runtime: state.runtime_tools.mekugi_runtime?.map(({ name, sha256 }) => ({ name, sha256 })),
+    ...(state.runtime_tools.mekugi_runtime_libs?.length
+      ? { mekugi_runtime_libs: state.runtime_tools.mekugi_runtime_libs.map(({ name, sha256 }) => ({ name, sha256 })) } : {}),
     uid: state.operator.uid, gid: state.operator.gid,
   };
   const previousKey = sha256Json({ version: 6, ...inputs });
@@ -40,6 +45,8 @@ export async function ensureDependencyImage(docker: string, runDir: string, stat
   if (state.runtime_tools.mekugi_in_image && (!state.runtime_tools.mekugi_source || !/^[a-f0-9]{64}$/.test(state.runtime_tools.mekugi_sha256 ?? ""))) throw new Error("dependency image requires a pinned Mekugi executable");
   const runtime = state.runtime_tools.mekugi_runtime;
   if (runtime) await verifyMekugiRuntime(runDir, runtime);
+  const runtimeLibs = state.runtime_tools.mekugi_runtime_libs;
+  if (runtimeLibs?.length) await verifyMekugiRuntimeLibraries(runDir, runtimeLibs);
   const base = state.dependency_image?.base_image ?? state.image_id;
   if (base !== state.image_id) throw new Error("dependency base image changed");
   const { key, installNativeLibraries } = dependencyRecipeIdentity(state, base);
@@ -69,6 +76,13 @@ export async function ensureDependencyImage(docker: string, runDir: string, stat
       `RUN ln -s ${MEKUGI_RUNTIME_DIRECTORY}/mekugi /usr/local/bin/mekugi`
         + (runtime.some(file => file.name === "mekugi-exec")
           ? ` && ln -s ${MEKUGI_RUNTIME_DIRECTORY}/mekugi-exec /usr/local/bin/mekugi-exec` : ""),
+      ...(runtimeLibs?.length ? [
+        ...runtimeLibs.flatMap(lib => [
+          `COPY --chmod=644 runtime-libs/${lib.name} ${MEKUGI_RUNTIME_LIB_DIRECTORY}/${lib.name}`,
+          `RUN echo '${lib.sha256}  ${MEKUGI_RUNTIME_LIB_DIRECTORY}/${lib.name}' | sha256sum --check --strict`,
+        ]),
+        `RUN chmod 755 ${MEKUGI_RUNTIME_LIB_DIRECTORY} && printf '%s\\n' '${MEKUGI_RUNTIME_LIB_DIRECTORY}' > /etc/ld.so.conf.d/zz-mekugi.conf && ldconfig`,
+      ] : []),
     ] : state.runtime_tools.mekugi_in_image ? [
       "COPY --chmod=755 mekugi /usr/local/bin/mekugi",
       `RUN echo '${state.runtime_tools.mekugi_sha256}  /usr/local/bin/mekugi' | sha256sum --check --strict`,
@@ -102,6 +116,10 @@ export async function ensureDependencyImage(docker: string, runDir: string, stat
       await cp(resolve(runDir, state.arms.stock.repository), join(context, "baseline"), { recursive: true, verbatimSymlinks: true });
       if (runtime) {
         for (const file of runtime) await copyFile(resolve(runDir, file.source), join(context, file.name));
+        if (runtimeLibs?.length) {
+          await mkdir(join(context, "runtime-libs"), { recursive: true });
+          for (const lib of runtimeLibs) await copyFile(resolve(runDir, lib.source), join(context, "runtime-libs", lib.name));
+        }
       } else {
         if (state.runtime_tools.mekugi_in_image) await copyFile(resolve(runDir, state.runtime_tools.mekugi_source!), join(context, "mekugi"));
         if (state.runtime_tools.mekugi_exec_source) await copyFile(resolve(runDir, state.runtime_tools.mekugi_exec_source), join(context, "mekugi-exec"));

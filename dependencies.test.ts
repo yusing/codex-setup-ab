@@ -6,7 +6,10 @@ import { DEPENDENCY_ENV, dependencyKey, ensureDependencyImage, discardDownloaded
 import { protectedArgs } from "./isolation";
 import { sha256 } from "./state";
 import type { RunState } from "./types";
-import { MEKUGI_RUNTIME_DIRECTORY, MEKUGI_RUNTIME_FILES, snapshotMekugiRuntime } from "./mekugi-runtime";
+import {
+  MEKUGI_RUNTIME_DIRECTORY, MEKUGI_RUNTIME_FILES, MEKUGI_RUNTIME_LIB_DIRECTORY,
+  snapshotMekugiRuntime, snapshotMekugiRuntimeLibraries,
+} from "./mekugi-runtime";
 
 function fixture(): RunState {
   return { image_id: `sha256:${"a".repeat(64)}`, source: { base_commit: "base", base_tree: "tree" },
@@ -201,5 +204,55 @@ esac
     expect(recipe).not.toContain(" /usr/local/bin/codex-code-mode-host");
     await writeFile(join(root, runtime.find(file => file.name === "mekugi-app-server")!.source), "tampered app server");
     await expect(ensureDependencyImage(docker, root, state, new AbortController().signal)).rejects.toThrow("snapshotted Mekugi runtime changed: mekugi-app-server");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("pinned Mekugi runtime shared libraries are hash-checked, registered with ldconfig, and keyed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pinned-mekugi-libs-test-"));
+  try {
+    await mkdir(join(root, "artifacts"));
+    await mkdir(join(root, "baseline"));
+    const installed = join(root, "installed");
+    await mkdir(installed);
+    for (const name of MEKUGI_RUNTIME_FILES) {
+      await writeFile(join(installed, name), `host ${name}`, { mode: name === "mekugi-models.json" ? 0o644 : 0o755 });
+    }
+    const runtime = await snapshotMekugiRuntime(root, join(installed, "mekugi"));
+    expect(await snapshotMekugiRuntimeLibraries(root, join(installed, "mekugi"))).toEqual([]);
+    await mkdir(join(root, "snapshots/runtime/lib"), { recursive: true });
+    const libPath = join(root, "snapshots/runtime/lib/libssl.so.4");
+    await writeFile(libPath, "fake libssl.so.4", { mode: 0o644 });
+    const libs = [{ name: "libssl.so.4", source: "snapshots/runtime/lib/libssl.so.4", sha256: await sha256(libPath) }];
+    const state = fixture();
+    state.arms = { stock: { repository: "baseline" } } as RunState["arms"];
+    Object.assign(state.runtime_tools, {
+      mekugi_runtime: runtime, mekugi_runtime_libs: libs, mekugi_in_image: true,
+      mekugi_source: runtime[0]!.source, mekugi_sha256: runtime[0]!.sha256,
+    });
+    const keyWithoutLibs = dependencyKey({
+      ...state, runtime_tools: { ...state.runtime_tools, mekugi_runtime_libs: undefined },
+    }, state.image_id!);
+    expect(dependencyKey(state, state.image_id!)).not.toBe(keyWithoutLibs);
+    const docker = join(root, "docker");
+    await writeFile(docker, `#!/bin/sh
+set -eu
+case "$1 $2" in
+  'image inspect') if [ ! -f '${root}/built' ]; then echo 'No such image' >&2; exit 1; fi; echo '${state.image_id}' ;;
+  'tag '*) ;;
+  'build --tag')
+    cmp '${libPath}' "$4/runtime-libs/libssl.so.4"
+    cp "$4/Dockerfile" '${root}/recipe'
+    touch '${root}/built' ;;
+  *) exit 99 ;;
+esac
+`, { mode: 0o755 });
+    await ensureDependencyImage(docker, root, state, new AbortController().signal);
+    const recipe = await readFile(join(root, "recipe"), "utf8");
+    expect(recipe).toContain(`COPY --chmod=644 runtime-libs/libssl.so.4 ${MEKUGI_RUNTIME_LIB_DIRECTORY}/libssl.so.4`);
+    expect(recipe).toContain(`${libs[0]!.sha256}  ${MEKUGI_RUNTIME_LIB_DIRECTORY}/libssl.so.4`);
+    expect(recipe).toContain(`RUN chmod 755 ${MEKUGI_RUNTIME_LIB_DIRECTORY} && printf '%s\\n' '${MEKUGI_RUNTIME_LIB_DIRECTORY}' > /etc/ld.so.conf.d/zz-mekugi.conf && ldconfig`);
+    await writeFile(libPath, "tampered libssl");
+    await expect(ensureDependencyImage(docker, root, state, new AbortController().signal))
+      .rejects.toThrow("snapshotted Mekugi runtime library changed: libssl.so.4");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

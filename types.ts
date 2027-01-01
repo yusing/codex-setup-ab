@@ -218,6 +218,7 @@ export interface RunState {
     agy_sha256?: string;
     mekugi_in_image?: boolean;
     mekugi_runtime?: import("./mekugi-runtime").MekugiRuntimeFile[];
+    mekugi_runtime_libs?: import("./mekugi-runtime").MekugiRuntimeLibrary[];
     codex_code_mode_host_size: number;
   };
   operator: { uid: number; gid: number };
